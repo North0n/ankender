@@ -1,0 +1,97 @@
+name: Android
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Build debug APK and run tests
+        if: github.ref == 'refs/heads/main'
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+
+      - name: Build release APK and run tests
+        if: github.ref_type == 'tag'
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease
+
+      - name: Sign and verify the release APK
+        if: github.ref_type == 'tag'
+        shell: bash
+        env:
+          ANKENDER_KEYSTORE_B64: ${{ secrets.ANKENDER_KEYSTORE_B64 }}
+          ANKENDER_KEYSTORE_PASSWORD: ${{ secrets.ANKENDER_KEYSTORE_PASSWORD }}
+        run: |
+          : "${ANKENDER_KEYSTORE_B64:?Missing ANKENDER_KEYSTORE_B64 secret}"
+          : "${ANKENDER_KEYSTORE_PASSWORD:?Missing ANKENDER_KEYSTORE_PASSWORD secret}"
+
+          build_tools="$ANDROID_HOME/build-tools/35.0.0"
+          unsigned_apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          version_name=$("$build_tools/aapt2" dump badging "$unsigned_apk" | sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p")
+          if [[ -z "$version_name" || "$GITHUB_REF_NAME" != "v$version_name" ]]; then
+            echo "::error::Tag '$GITHUB_REF_NAME' does not match APK versionName '$version_name'."
+            exit 1
+          fi
+
+          umask 077
+          sign_dir=$(mktemp -d "$RUNNER_TEMP/ankender-sign.XXXXXX")
+          trap 'rm -rf "$sign_dir"' EXIT
+          printf '%s' "$ANKENDER_KEYSTORE_B64" | base64 --decode > "$sign_dir/ankender.keystore"
+          "$build_tools/zipalign" -P 16 -f 4 "$unsigned_apk" "$sign_dir/aligned.apk"
+          "$build_tools/apksigner" sign --ks "$sign_dir/ankender.keystore" \
+            --ks-key-alias androiddebugkey \
+            --ks-pass env:ANKENDER_KEYSTORE_PASSWORD --key-pass env:ANKENDER_KEYSTORE_PASSWORD \
+            --out "$RUNNER_TEMP/ankender.apk" "$sign_dir/aligned.apk"
+          "$build_tools/apksigner" verify "$RUNNER_TEMP/ankender.apk"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref_type == 'tag'
+        with:
+          name: ankender-apk
+          path: ${{ runner.temp }}/ankender.apk
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub Release
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ankender-apk
+      - name: Attach APK and publish the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if asset=$(gh release view "$GITHUB_REF_NAME" --json isDraft,assets \
+            --jq 'select(.isDraft == false) | .assets[] | select(.name == "ankender.apk") | .name' 2>/dev/null); then
+            if [[ "$asset" == ankender.apk ]]; then
+              echo "This release already contains ankender.apk."
+              exit 0
+            fi
+            echo "::error::A release already exists for this tag without a published ankender.apk."
+            exit 1
+          fi
+          gh release create "$GITHUB_REF_NAME" ankender.apk --verify-tag --generate-notes

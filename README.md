@@ -21,6 +21,12 @@ Ankender переводит предложения из книг и готови
 
 Для проверки генерации установи APK на [совместимый телефон](https://developers.google.com/ml-kit/genai#custom_generation_and_agent_device_support).
 
+## Релизы
+
+Пуш в `main` запускает сборку и тесты в [GitHub Actions](https://github.com/North0n/ankender/actions/workflows/android.yml). Чтобы выпустить новую версию, увеличь `versionCode` и обнови `versionName` в `app/build.gradle.kts`, запушь изменения в `main`, затем запушь тег с этой версией, например `v0.2.1`.
+
+Пуш тега запускает сборку и подпись APK. Файл `ankender.apk` появляется в разделе **Assets** на странице [GitHub Releases](https://github.com/North0n/ankender/releases). Ключ подписи хранится в секретах репозитория `ANKENDER_KEYSTORE_B64` и `ANKENDER_KEYSTORE_PASSWORD`.
+
 ## Структура
 
 - `model` описывает формат ввода, карточки, языковую пару и интерфейсы генерации и хранения.
