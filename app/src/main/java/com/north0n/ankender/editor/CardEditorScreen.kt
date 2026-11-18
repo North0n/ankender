@@ -1,11 +1,7 @@
 package com.north0n.ankender.editor
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,245 +9,594 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.north0n.ankender.R
-import com.north0n.ankender.model.Deck
-import java.util.Locale
+import com.north0n.ankender.model.DeckAccess
+import com.north0n.ankender.model.ModelPreparation
+import com.north0n.ankender.model.ReadingCard
 
+/** The single editor surface: input first, then a translation and editable cards. */
 @Composable
 fun CardEditorScreen(
-    state: EditorState,
-    deck: Deck,
-    samples: List<String>,
-    input: TextFieldState,
-    onSampleClick: (String) -> Unit,
-    onGenerate: () -> Unit,
-    onFlip: () -> Unit,
-    onSave: () -> Unit,
+    editor: CardEditorViewModel,
+    onAnkiPermissionRequest: () -> Unit,
 ) {
-    val focus = LocalFocusManager.current
-    val generate = {
-        focus.clearFocus()
-        onGenerate()
-    }
+    val state = editor.uiState
+    val focusManager = LocalFocusManager.current
+    val contentScroll = rememberScrollState()
 
-    Surface(modifier = Modifier.fillMaxSize()) {
-        Box(
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background,
+    ) {
+        Column(
             modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
-            contentAlignment = Alignment.TopCenter,
         ) {
             Column(
-                modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(contentScroll)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                EditorHeader()
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = stringResource(R.string.editor_title),
-                        style = MaterialTheme.typography.displaySmall,
-                        fontFamily = FontFamily.Serif,
+                Text(
+                    text = stringResource(R.string.book_header),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                InputContent(input = editor.input, busy = state.busy)
+
+                if (state.showingResults) {
+                    ResultsContent(
+                        state = state,
+                        onEdit = { index -> editor.edit(index) },
+                        onRemove = { index -> editor.remove(index) },
+                        onRetry = { editor.generate() },
+                        onDraftChange = { index, draft -> editor.updateDraft(index, draft) },
+                        onUsageEnabledChange = { index, enabled -> editor.setUsageEnabled(index, enabled) },
                     )
-                    Text(
-                        text = stringResource(R.string.editor_description),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    DeckNotice(
+                        access = state.deckAccess,
+                        onPermissionRequest = onAnkiPermissionRequest,
+                        onRefresh = editor::refreshDecks,
+                        enabled = !state.busy,
+                        visible = saveSummary(state.entries).pendingTotal > 0,
                     )
                 }
-                PhraseInput(state, deck, samples, input, onSampleClick, generate)
+
+                GenerationStatus(state = state, onCancel = editor::cancelGeneration)
                 state.error?.let { error ->
                     Text(
-                        text = stringResource(
-                            when (error) {
-                                EditorError.NoExample -> R.string.error_no_example
-                                EditorError.GenerationFailed -> R.string.error_generation
-                                EditorError.SaveFailed -> R.string.error_save
-                            },
-                        ),
+                        text = errorMessage(error),
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
-                val draft = state.draft
-                if (draft == null) {
-                    PrimaryAction(
-                        text = stringResource(
-                            if (state.generating) R.string.generating else R.string.generate,
-                        ),
-                        enabled = input.text.isNotBlank() && !state.generating,
-                        onClick = generate,
+            }
+
+            BottomAction(
+                showingResults = state.showingResults,
+                input = editor.input,
+                state = state,
+                onTranslate = {
+                    focusManager.clearFocus()
+                    editor.generate()
+                },
+                onSave = {
+                    if (state.deckAccess == DeckAccess.PermissionRequired) {
+                        onAnkiPermissionRequest()
+                    } else {
+                        editor.saveAll()
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun InputContent(input: TextFieldState, busy: Boolean) {
+    val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val clearLabel = stringResource(R.string.clear_book_text)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinedTextField(
+            state = input,
+            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+            enabled = !busy,
+            label = { Text(stringResource(R.string.book_text_label)) },
+            placeholder = { Text(stringResource(R.string.input_hint)) },
+            trailingIcon = if (input.text.isNotEmpty()) {
+                {
+                    IconButton(
+                        onClick = {
+                            input.setTextAndPlaceCursorAtEnd("")
+                            focusRequester.requestFocus()
+                            keyboard?.show()
+                        },
+                        enabled = !busy,
+                        modifier = Modifier.semantics { contentDescription = clearLabel },
+                    ) {
+                        Text(
+                            text = "×",
+                            modifier = Modifier.clearAndSetSemantics {},
+                            style = MaterialTheme.typography.headlineSmall,
+                        )
+                    }
+                }
+            } else {
+                null
+            },
+            lineLimits = TextFieldLineLimits.MultiLine(
+                minHeightInLines = 4,
+                maxHeightInLines = 8,
+            ),
+            shape = RoundedCornerShape(18.dp),
+        )
+        Text(
+            text = stringResource(R.string.input_support_hint),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+@Composable
+private fun ResultsContent(
+    state: EditorState,
+    onEdit: (Int) -> Unit,
+    onRemove: (Int) -> Unit,
+    onRetry: () -> Unit,
+    onDraftChange: (Int, com.north0n.ankender.model.CardDraft) -> Unit,
+    onUsageEnabledChange: (Int, Boolean) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        val translation = state.translation
+        if (!translation.isNullOrBlank()) {
+            TranslationBox(translation)
+        }
+
+        if (state.entries.isEmpty() && !translation.isNullOrBlank()) {
+            Text(
+                text = stringResource(R.string.translation_only),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        } else {
+            state.entries.forEachIndexed { index, entry ->
+                val card = entry.card
+                if (card.draft == null) {
+                    PendingCard(
+                        term = card.term,
+                        error = entry.error,
+                        status = entry.status,
+                        enabled = !state.busy,
+                        onRetry = onRetry,
+                        onRemove = { onRemove(index) },
                     )
                 } else {
-                    CardPreview(draft, deck.languages, state.showTranslation, onFlip)
-                    PrimaryAction(
-                        text = stringResource(
-                            when {
-                                state.saved -> R.string.saved
-                                state.saving -> R.string.saving
-                                else -> R.string.save
-                            },
-                        ),
-                        enabled = !state.saved && !state.saving,
-                        onClick = onSave,
+                    CardPreview(
+                        term = card.term,
+                        draft = card.draft,
+                        usageEnabled = card.usageEnabled,
+                        editing = state.editingIndex == index,
+                        enabled = !state.busy,
+                        noteEditable = card.saveResult == null,
+                        onEdit = { onEdit(index) },
+                        onRemove = { onRemove(index) },
+                        onUsageEnabledChange = { onUsageEnabledChange(index, it) },
+                        onDraftChange = { onDraftChange(index, it) },
+                    )
+                    if (card.draft.expression.isBlank() || card.draft.translation.isBlank()) {
+                        Text(
+                            text = stringResource(R.string.invalid_vocabulary),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                saveStatusMessage(card)?.let { message ->
+                    Text(
+                        text = message,
+                        color = MaterialTheme.colorScheme.primary,
+                        style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                DeckSummary(deck, state.cards.size)
+                entry.error?.let { error ->
+                    Text(
+                        text = errorMessage(error),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun EditorHeader() {
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+private fun TranslationBox(translation: String) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.translation_label),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = translation,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PendingCard(
+    term: String,
+    error: EditorError?,
+    status: DraftStatus,
+    enabled: Boolean,
+    onRetry: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = term,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    text = pendingCardStatus(status, error),
+                    color = if (error == null && status.name != "Failed") {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            if (error != null || status.name == "Failed") {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = onRetry, enabled = enabled) {
+                        Text(stringResource(R.string.retry))
+                    }
+                    TextButton(onClick = onRemove, enabled = enabled) {
+                        Text("×")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun pendingCardStatus(status: DraftStatus, error: EditorError?): String = when {
+    error != null || status.name == "Failed" ->
+        stringResource(R.string.card_retry_hint)
+    status.name == "Generating" -> stringResource(R.string.generating)
+    status.name == "Saving" -> stringResource(R.string.saving)
+    status.name == "Ready" -> stringResource(R.string.card_ready)
+    else -> stringResource(R.string.card_processing)
+}
+
+@Composable
+private fun DeckNotice(
+    access: DeckAccess,
+    onPermissionRequest: () -> Unit,
+    onRefresh: () -> Unit,
+    enabled: Boolean,
+    visible: Boolean,
+) {
+    if (!visible) return
+    when (access) {
+        DeckAccess.PermissionRequired -> {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Row(
+                    modifier = Modifier.padding(start = 14.dp, top = 10.dp, end = 8.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.anki_permission_required),
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedButton(onClick = onPermissionRequest, enabled = enabled) {
+                        Text(stringResource(R.string.grant_permission))
+                    }
+                }
+            }
+        }
+        DeckAccess.AppMissing -> ContextNotice(stringResource(R.string.anki_missing))
+        DeckAccess.Unavailable -> {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.deck_unavailable),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                TextButton(onClick = onRefresh, enabled = enabled) {
+                    Text(stringResource(R.string.refresh))
+                }
+            }
+        }
+        else -> Unit
+    }
+}
+
+@Composable
+private fun ContextNotice(text: String) {
+    Text(
+        text = text,
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+@Composable
+private fun GenerationStatus(state: EditorState, onCancel: () -> Unit) {
+    val preparation = state.modelPreparation
+    if (preparation != null) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = when (preparation) {
+                    ModelPreparation.Checking -> stringResource(R.string.model_checking)
+                    ModelPreparation.WaitingForDownload -> stringResource(R.string.model_waiting_download)
+                    is ModelPreparation.Downloading -> if (preparation.total == null) {
+                        stringResource(R.string.model_downloading_unknown, preparation.downloaded)
+                    } else {
+                        stringResource(
+                            R.string.model_downloading,
+                            preparation.downloaded,
+                            preparation.total,
+                        )
+                    }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (preparation is ModelPreparation.Downloading && preparation.total != null) {
+                LinearProgressIndicator(
+                    progress = {
+                        (preparation.downloaded.toFloat() / preparation.total.toFloat())
+                            .coerceIn(0f, 1f)
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
+
+    if (state.generating) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.ankender_mark),
-                    contentDescription = null,
-                    modifier = Modifier.size(36.dp),
+            val progressText = if (state.generationIndex >= 0 && state.generationTotal > 0) {
+                stringResource(
+                    R.string.generation_progress,
+                    state.generationIndex + 1,
+                    state.generationTotal,
                 )
-                Text(
-                    text = stringResource(R.string.app_name),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                Text(
-                    text = stringResource(R.string.demo_mode),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun PhraseInput(
-    state: EditorState,
-    deck: Deck,
-    samples: List<String>,
-    input: TextFieldState,
-    onSampleClick: (String) -> Unit,
-    onGenerate: () -> Unit,
-) {
-    val busy = state.generating || state.saving
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            text = stringResource(
-                R.string.language_pair,
-                deck.languages.source.uppercase(Locale.ROOT),
-                deck.languages.target.uppercase(Locale.ROOT),
-            ),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        OutlinedTextField(
-            state = input,
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(stringResource(R.string.phrase_label)) },
-            lineLimits = TextFieldLineLimits.SingleLine,
-            readOnly = busy,
-            isError = state.error == EditorError.NoExample,
-            shape = RoundedCornerShape(16.dp),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            onKeyboardAction = { onGenerate() },
-        )
-        Text(
-            text = stringResource(R.string.try_examples),
-            modifier = Modifier.padding(top = 12.dp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.labelMedium,
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            samples.forEach { phrase ->
-                OutlinedButton(
-                    onClick = { onSampleClick(phrase) },
-                    enabled = !busy,
-                ) {
-                    Text(phrase)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PrimaryAction(text: String, enabled: Boolean, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-        shape = RoundedCornerShape(16.dp),
-    ) {
-        Text(text, style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp))
-    }
-}
-
-@Composable
-private fun DeckSummary(deck: Deck, count: Int) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.deck_label),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = deck.title,
-                    style = MaterialTheme.typography.titleMedium,
-                )
+            } else {
+                stringResource(R.string.translating)
             }
             Text(
-                text = stringResource(R.string.cards_count, count),
+                text = progressText,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel)) }
+        }
+    } else if (state.saving) {
+        Text(
+            text = stringResource(R.string.saving),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    } else if (state.generationPhase.toString().substringAfterLast('.') == "Cancelled") {
+        Text(
+            text = stringResource(R.string.generation_cancelled),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+}
+
+@Composable
+private fun BottomAction(
+    showingResults: Boolean,
+    input: TextFieldState,
+    state: EditorState,
+    onTranslate: () -> Unit,
+    onSave: () -> Unit,
+) {
+    val resultSummary = if (showingResults) saveSummary(state.entries) else null
+    if (showingResults && (state.entries.isEmpty() || resultSummary?.hasPendingOrSaved != true)) return
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 5.dp,
+    ) {
+        if (showingResults) {
+            val summary = checkNotNull(resultSummary)
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.card_counts,
+                        summary.pending,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                summary.footerMessage()?.let { message ->
+                    Text(
+                        text = message,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Button(
+                    onClick = onSave,
+                    enabled = summary.pendingTotal > 0 && !state.busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Text(
+                        text = if (state.saving) {
+                            stringResource(R.string.saving)
+                        } else if (summary.pendingTotal == 0) {
+                            stringResource(R.string.added_done)
+                        } else {
+                            stringResource(R.string.add_to_anki)
+                        },
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp),
+                    )
+                }
+            }
+        } else {
+            Button(
+                onClick = onTranslate,
+                enabled = input.text.isNotBlank() && !state.busy,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                    .fillMaxWidth().heightIn(min = 52.dp),
+                shape = RoundedCornerShape(16.dp),
+            ) {
+                Text(stringResource(R.string.translate), style = MaterialTheme.typography.labelLarge)
+            }
         }
     }
+}
+
+private data class SaveSummary(
+    val pending: Int = 0,
+    val added: Int = 0,
+    val duplicates: Int = 0,
+) {
+    val pendingTotal: Int get() = pending
+    val hasPendingOrSaved: Boolean get() = pending > 0 || added > 0 || duplicates > 0
+
+    fun footerMessage(): String? = when {
+        added > 0 && duplicates > 0 -> "Добавлено: $added · Уже было в Anki: $duplicates"
+        added > 0 -> "Добавлено: $added"
+        duplicates > 0 -> "Уже было в Anki: $duplicates"
+        else -> null
+    }
+}
+
+private fun saveSummary(entries: List<DraftEntry>): SaveSummary {
+    var summary = SaveSummary()
+    entries.forEach { entry ->
+        val card = entry.card
+        val draft = card.draft ?: return@forEach
+        val validVocabulary = draft.expression.isNotBlank() && draft.translation.isNotBlank()
+        val exercise = draft.exercise
+        val validUsage = !card.usageEnabled || exercise?.isValidForSave() == true
+        val validNote = validVocabulary && validUsage
+
+        summary = summary.copy(
+            pending = summary.pending + if (validNote && card.saveResult == null) 1 else 0,
+            added = summary.added +
+                if (card.saveResult?.name == "Added") 1 else 0,
+            duplicates = summary.duplicates +
+                if (card.saveResult?.name == "AlreadySaved" || card.saveResult?.name == "Duplicate") {
+                    1
+                } else {
+                    0
+                },
+        )
+    }
+    return summary
+}
+
+private fun saveStatusMessage(card: ReadingCard): String? {
+    return when (card.saveResult?.name) {
+        "AlreadySaved", "Duplicate" -> "Уже было в Anki"
+        "Added" -> "Добавлено в Anki"
+        else -> null
+    }
+}
+
+private fun com.north0n.ankender.model.UsageExercise.isValidForSave(): Boolean =
+    situation.isNotBlank() && sentence.isNotBlank() && answer.isNotBlank() && answerRange() != null
+
+@Composable
+private fun errorMessage(error: EditorError): String = stringResource(errorText(error))
+
+private fun errorText(error: EditorError): Int = when (error) {
+    EditorError.EmptyInput -> R.string.error_empty_input
+    EditorError.NoCard -> R.string.error_no_card
+    EditorError.GenerationFailed -> R.string.error_generation
+    EditorError.ModelUnavailable -> R.string.error_model_unavailable
+    EditorError.DownloadFailed -> R.string.error_model_download
+    EditorError.Busy -> R.string.error_model_busy
+    EditorError.NotForeground -> R.string.error_not_foreground
+    EditorError.AppMissing -> R.string.anki_missing
+    EditorError.PermissionRequired -> R.string.anki_permission_required
+    EditorError.DeckUnavailable -> R.string.deck_unavailable
+    EditorError.NoDeck -> R.string.error_no_deck
+    EditorError.NoCards -> R.string.error_no_cards
+    EditorError.InputChanged -> R.string.error_input_changed
+    EditorError.SaveFailed -> R.string.error_save
 }

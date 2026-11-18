@@ -6,16 +6,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 private val colors = lightColorScheme(
-    primary = Color(0xFF5034B6),
+    primary = Color(0xFF244FE5),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFEDE7FB),
-    onPrimaryContainer = Color(0xFF271453),
-    surface = Color(0xFFFAF8F3),
-    onSurface = Color(0xFF222019),
-    surfaceVariant = Color(0xFFF0EDE5),
-    onSurfaceVariant = Color(0xFF5D584F),
-    outline = Color(0xFF81796E),
-    outlineVariant = Color(0xFFE0DAD0),
+    primaryContainer = Color(0xFFE6EDFF),
+    onPrimaryContainer = Color(0xFF152A70),
+    background = Color(0xFFF5F7FC),
+    surface = Color.White,
+    onSurface = Color(0xFF17213A),
+    surfaceVariant = Color(0xFFE6EDFF),
+    onSurfaceVariant = Color(0xFF596681),
+    outline = Color(0xFFB7C2DE),
+    outlineVariant = Color(0xFFDDE4F4),
 )
 
 @Composable

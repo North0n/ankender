@@ -1,20 +1,63 @@
 package com.north0n.ankender.model
 
-import kotlinx.coroutines.flow.Flow
+internal const val MAX_SYNONYMS = 2
 
 data class LanguagePair(val source: String, val target: String)
 
-data class Deck(val id: String, val title: String, val languages: LanguagePair)
+data class Deck(val id: Long, val title: String)
 
-data class CardSide(val text: String, val example: String)
-
-data class CardDraft(val front: CardSide, val back: CardSide)
-
-interface CardGenerator {
-    suspend fun generate(phrase: String, languages: LanguagePair): CardDraft?
+data class UsageExercise(val situation: String, val sentence: String, val answer: String) {
+    fun answerRange(): IntRange? {
+        val phrase = answer.trim()
+        if (phrase.isEmpty()) return null
+        val wordCharacter = "[\\p{L}\\p{M}\\p{N}]"
+        val pattern = Regex("(?<!$wordCharacter)${Regex.escape(phrase)}(?!$wordCharacter)", RegexOption.IGNORE_CASE)
+        return pattern.findAll(sentence).singleOrNull()?.range
+    }
 }
 
+data class CardDraft(
+    val expression: String,
+    val translation: String,
+    val synonyms: List<String>,
+    val exercise: UsageExercise? = null,
+)
+
+sealed interface ModelPreparation {
+    data object Checking : ModelPreparation
+    data object WaitingForDownload : ModelPreparation
+    data class Downloading(val downloaded: Long, val total: Long?) : ModelPreparation
+}
+
+enum class GenerationFailure {
+    Unavailable,
+    DownloadFailed,
+    Busy,
+    NotForeground,
+    MalformedOutput,
+    Other,
+}
+
+class CardGenerationException(val failure: GenerationFailure, cause: Throwable? = null) :
+    Exception(cause)
+
+interface CardGenerator {
+    suspend fun prepare(report: (ModelPreparation) -> Unit)
+    suspend fun translateSentence(sentence: String, languages: LanguagePair): String
+    suspend fun generate(sentence: String, expression: String, languages: LanguagePair): CardDraft
+}
+
+sealed interface DeckAccess {
+    data object Loading : DeckAccess
+    data object AppMissing : DeckAccess
+    data object PermissionRequired : DeckAccess
+    data object Unavailable : DeckAccess
+    data class Ready(val decks: List<Deck>) : DeckAccess
+}
+
+enum class SaveResult { Added, AlreadySaved, Duplicate }
+
 interface CardRepository {
-    fun observeCards(deckId: String): Flow<Set<CardDraft>>
-    suspend fun save(deckId: String, card: CardDraft)
+    suspend fun decks(): DeckAccess
+    suspend fun save(languages: LanguagePair, card: CardDraft): SaveResult
 }
