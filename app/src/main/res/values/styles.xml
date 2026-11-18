@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Ankender" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FAF8F3</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:colorAccent">#5034B6</item>
+    </style>
+</resources>
