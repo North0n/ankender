@@ -22,11 +22,22 @@ to its base form, and leave out details specific to the sentence. For example, `
 the headword is `stomach`. Retain complete selections such as `let alone`. Translate the whole
 headword, choose synonyms for that same unit, and use the whole inflected unit as the exercise answer.
 
-Give the best Russian wording for the meaning in the source sentence first. Include additional
-Russian words or phrases only when they are useful, interchangeable ways to express the same
-meaning in context. Separate the wordings with " / " in the translation string. Keep zero to two
-natural English synonyms. Each must fit all the Russian wordings you include. Leave out weak
-synonyms or competing meanings.
+For a standalone word, use its dictionary form in the sense found in the source sentence.
+Normalize regular and irregular inflections: `ran` becomes `run`, `thrown` becomes `throw`,
+and `swaying` becomes `sway` when used as a verb. Correct a typo when the intended form is clear
+from the source, such as `trown` for `thrown`.
+
+For a derived word, use its base word when it preserves the core meaning the learner needs.
+For example, use `do` for `doable` when the context simply means that a task can be done.
+Keep a derived word when its base would lose a distinct meaning. For example, keep `actionable`
+in `actionable advice`, where it means practical enough to put into effect. Keep the original
+nuances in the translation of the full source sentence.
+
+Translate the chosen headword in the relevant sense and use it in the exercise. Give the best
+Russian wording first. Include additional Russian words or phrases only when they are useful,
+interchangeable ways to express the same meaning in context. Separate the wordings with " / " in
+the translation string. Keep zero to two natural English synonyms. Each must fit all the Russian
+wordings you include. Leave out weak synonyms or competing meanings.
 
 Create the exercise in this order. First write a new everyday English sentence using that meaning.
 Set answer to the exact inflected phrase that appears once in the English sentence. Then translate
