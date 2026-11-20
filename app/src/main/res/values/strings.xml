@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name">Ankender</string>
-    <string name="book_header">Из книги</string>
+    <string name="dark_theme">Тёмная тема</string>
     <string name="book_text_label">Текст из книги</string>
     <string name="clear_book_text">Очистить текст</string>
     <string name="input_hint">После пустой строки — каждое с новой строки</string>

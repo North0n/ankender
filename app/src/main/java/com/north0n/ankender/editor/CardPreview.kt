@@ -19,7 +19,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -30,9 +29,6 @@ import com.north0n.ankender.R
 import com.north0n.ankender.model.CardDraft
 import com.north0n.ankender.model.MAX_SYNONYMS
 import com.north0n.ankender.model.UsageExercise
-
-private val ExampleBlock = Color(0xFFFFF3D9)
-private val ExampleTarget = Color(0xFFFFD978)
 
 @Composable
 fun CardPreview(
@@ -154,10 +150,19 @@ private fun ReadOnlyCard(draft: CardDraft, usageEnabled: Boolean) {
 
 @Composable
 private fun ExampleSentence(exercise: UsageExercise) {
-    val text = highlightedSentence(exercise)
+    val colors = MaterialTheme.colorScheme
+    val text = highlightedSentence(
+        exercise,
+        SpanStyle(
+            color = colors.onTertiary,
+            background = colors.tertiary,
+            fontWeight = FontWeight.SemiBold,
+        ),
+    )
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = ExampleBlock,
+        color = colors.tertiaryContainer,
+        contentColor = colors.onTertiaryContainer,
         shape = RoundedCornerShape(12.dp),
     ) {
         Text(
@@ -168,21 +173,14 @@ private fun ExampleSentence(exercise: UsageExercise) {
     }
 }
 
-private fun highlightedSentence(exercise: UsageExercise): AnnotatedString = buildAnnotatedString {
+private fun highlightedSentence(exercise: UsageExercise, highlight: SpanStyle): AnnotatedString = buildAnnotatedString {
     val range = exercise.answerRange()
     if (range == null || range.first < 0 || range.last >= exercise.sentence.length) {
         append(exercise.sentence)
         return@buildAnnotatedString
     }
     append(exercise.sentence)
-    addStyle(
-        SpanStyle(
-            background = ExampleTarget,
-            fontWeight = FontWeight.SemiBold,
-        ),
-        start = range.first,
-        end = range.last + 1,
-    )
+    addStyle(highlight, start = range.first, end = range.last + 1)
 }
 
 @Composable
