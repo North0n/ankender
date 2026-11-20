@@ -46,8 +46,11 @@ internal fun decodeReadingDraft(text: String): ReadingDraft {
     val entries = obj.getJSONArray("entries")
     return ReadingDraft(
         input = obj.getString("input"),
-        source = obj.optJSONObject("source")?.let {
-            ReadingInput(it.getString("sentence"), readStrings(it.getJSONArray("terms")))
+        source = obj.optJSONObject("source")?.let { source ->
+            ReadingInput(
+                sentence = source.optString("sentence").takeUnless { source.isNull("sentence") },
+                terms = readStrings(source.getJSONArray("terms")),
+            )
         },
         translation = obj.optString("translation").takeIf { !obj.isNull("translation") },
         entries = List(entries.length()) { decodeEntry(entries.getJSONObject(it)) },

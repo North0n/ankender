@@ -44,6 +44,16 @@ class LocalReadingDraftStoreTest {
     }
 
     @Test
+    fun roundTripsAStandaloneCardWithoutASourceSentenceOrTranslation() {
+        val standalone = draft.copy(
+            input = "Venture",
+            source = ReadingInput(sentence = null, terms = listOf("Venture")),
+            translation = null,
+        )
+        assertEquals(standalone, decodeReadingDraft(encodeReadingDraft(standalone)))
+    }
+
+    @Test
     fun keepsTheSavedVocabularyAcknowledgementFromAnOlderDraft() {
         val legacy = JSONObject(encodeReadingDraft(draft))
         legacy.getJSONArray("entries").getJSONObject(0).apply {

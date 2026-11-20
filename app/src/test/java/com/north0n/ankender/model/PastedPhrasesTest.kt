@@ -19,10 +19,20 @@ class PastedPhrasesTest {
     }
 
     @Test
-    fun treatsAContextOnlyBlockAsHavingNoTerms() {
+    fun treatsAMultilineContextWithoutASeparatorAsTranslationOnly() {
         assertEquals(
-            ReadingInput(sentence = "Only the context", terms = emptyList()),
-            parseReadingInput("  Only the context \r\n"),
+            ReadingInput(sentence = "Only the context.\nIt spans two lines.", terms = emptyList()),
+            parseReadingInput("  Only the context.\r\nIt spans two lines. \r\n"),
         )
+    }
+
+    @Test
+    fun keepsASingleNonblankLineTogetherAsOneStandaloneTerm() {
+        for (term in listOf("timiduty", "out of the blue")) {
+            assertEquals(
+                ReadingInput(sentence = null, terms = listOf(term)),
+                parseReadingInput("\r\n  $term \r\n"),
+            )
+        }
     }
 }

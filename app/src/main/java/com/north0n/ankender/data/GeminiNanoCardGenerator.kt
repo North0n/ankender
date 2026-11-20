@@ -34,15 +34,23 @@ Translate the English sentence in the input data to natural Russian. Return exac
 with one key, translation, whose value is the translation. Do not add explanations or markdown.
 """
 
-private const val GENERATE_CARD_REQUEST = """
-Create one vocabulary entry from the learner's selection and its context. Return exactly one JSON
-object with the keys expression, translation, synonyms, and usage. If the selection is part of
-a fixed expression in this context, return the whole fixed expression in its dictionary form,
+private const val CONTEXTUAL_CARD_REQUEST = """
+Create one vocabulary entry from the learner's selection and its context. If the selection is part
+of a fixed expression in this context, return the whole fixed expression in its dictionary form,
 including its required words. In "had the stomach to act", stomach becomes "have the stomach".
 If used on its own, return the selected word or its natural lemma. Apply the translation,
 synonyms, and exercise answer to the whole expression you chose.
-In the translation string, give the best Russian wording for that one contextual sense first.
-Add another wording separated by " / " only if it is useful and interchangeable in this context.
+"""
+
+private const val STANDALONE_CARD_REQUEST = """
+Create one vocabulary entry for the entire expression in the input, including all its words if it
+is a phrase. Choose a common meaning when there is no source sentence.
+"""
+
+private const val CARD_RESPONSE = """
+Return exactly one JSON object with the keys expression, translation, synonyms, and usage.
+In the translation string, give the best Russian wording for the chosen sense first.
+Add another wording separated by " / " only if it is useful and interchangeable in that sense.
 Each English synonym must fit every Russian wording you kept. Return zero to $MAX_SYNONYMS strong
 synonyms, excluding expression itself.
 For usage, write sentence first: a new everyday English example using the same sense. Then set
@@ -89,19 +97,23 @@ class GeminiNanoCardGenerator(
     }
 
     override suspend fun generate(
-        sentence: String,
+        sentence: String?,
         expression: String,
         languages: LanguagePair,
     ): CardDraft {
         requireEnglishRussian(languages)
-        val prompt = buildRequestPrompt(
-            GENERATE_CARD_REQUEST,
-            "sentence" to sentence,
-            "expression" to expression,
-        )
+        val prompt = if (sentence == null) {
+            buildRequestPrompt(STANDALONE_CARD_REQUEST + CARD_RESPONSE, "expression" to expression)
+        } else {
+            buildRequestPrompt(
+                CONTEXTUAL_CARD_REQUEST + CARD_RESPONSE,
+                "sentence" to sentence,
+                "expression" to expression,
+            )
+        }
         val draft = parseGeneratedCardDraft(requestRaw(prompt))
         val example = draft.exercise?.sentence ?: return draft
-        return if (normalizeExample(example) == normalizeExample(sentence)) {
+        return if (normalizeExample(example) == normalizeExample(sentence ?: expression)) {
             draft.copy(exercise = null)
         } else {
             draft

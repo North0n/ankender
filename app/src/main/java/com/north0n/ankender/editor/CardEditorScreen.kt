@@ -1,6 +1,7 @@
 package com.north0n.ankender.editor
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -23,6 +24,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -163,39 +165,40 @@ private fun InputContent(input: TextFieldState, busy: Boolean) {
     val keyboard = LocalSoftwareKeyboardController.current
     val clearLabel = stringResource(R.string.clear_book_text)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        OutlinedTextField(
-            state = input,
-            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-            enabled = !busy,
-            label = { Text(stringResource(R.string.book_text_label)) },
-            placeholder = { Text(stringResource(R.string.input_hint)) },
-            trailingIcon = if (input.text.isNotEmpty()) {
-                {
-                    IconButton(
-                        onClick = {
-                            input.setTextAndPlaceCursorAtEnd("")
-                            focusRequester.requestFocus()
-                            keyboard?.show()
-                        },
-                        enabled = !busy,
-                        modifier = Modifier.semantics { contentDescription = clearLabel },
-                    ) {
-                        Text(
-                            text = "×",
-                            modifier = Modifier.clearAndSetSemantics {},
-                            style = MaterialTheme.typography.headlineSmall,
-                        )
-                    }
+        Box {
+            OutlinedTextField(
+                state = input,
+                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+                enabled = !busy,
+                label = { Text(stringResource(R.string.book_text_label)) },
+                placeholder = { Text(stringResource(R.string.input_hint)) },
+                lineLimits = TextFieldLineLimits.MultiLine(
+                    minHeightInLines = 4,
+                    maxHeightInLines = 8,
+                ),
+                shape = RoundedCornerShape(18.dp),
+                contentPadding = OutlinedTextFieldDefaults.contentPadding(end = 52.dp),
+            )
+            if (input.text.isNotEmpty()) {
+                IconButton(
+                    onClick = {
+                        input.setTextAndPlaceCursorAtEnd("")
+                        focusRequester.requestFocus()
+                        keyboard?.show()
+                    },
+                    enabled = !busy,
+                    modifier = Modifier.align(Alignment.TopEnd)
+                        .padding(top = 8.dp, end = 2.dp)
+                        .semantics { contentDescription = clearLabel },
+                ) {
+                    Text(
+                        text = "×",
+                        modifier = Modifier.clearAndSetSemantics {},
+                        style = MaterialTheme.typography.headlineSmall,
+                    )
                 }
-            } else {
-                null
-            },
-            lineLimits = TextFieldLineLimits.MultiLine(
-                minHeightInLines = 4,
-                maxHeightInLines = 8,
-            ),
-            shape = RoundedCornerShape(18.dp),
-        )
+            }
+        }
         Text(
             text = stringResource(R.string.input_support_hint),
             color = MaterialTheme.colorScheme.onSurfaceVariant,

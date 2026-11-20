@@ -193,7 +193,7 @@ class CardEditorViewModel(
 
         val rawInput = input.text.toString()
         val parsed = safeParse(rawInput)
-        if (parsed == null || parsed.sentence.isBlank()) {
+        if (parsed == null) {
             uiState = state.copy(
                 entries = emptyList(),
                 source = null,
@@ -227,7 +227,8 @@ class CardEditorViewModel(
 
         // A completed unchanged draft is already the requested result. Returning directly is
         // important after showInput(): it keeps edits/removals and avoids another Nano check.
-        if (sameInput && state.translation != null && entries.all { it.card.draft != null }) {
+        val translationReady = parsed.sentence == null || state.translation != null
+        if (sameInput && translationReady && entries.all { it.card.draft != null }) {
             uiState = state.copy(
                 source = parsed,
                 entries = entries,
@@ -469,7 +470,8 @@ class CardEditorViewModel(
             }
         }
 
-        if (uiState.translation == null) {
+        val sentence = batch.source.sentence
+        if (sentence != null && uiState.translation == null) {
             if (run != generationRun || !isCurrentInput(batch.source)) {
                 if (run == generationRun) staleGeneration(run)
                 return
@@ -480,7 +482,7 @@ class CardEditorViewModel(
                 error = null,
             )
             try {
-                val translation = generator.translateSentence(batch.source.sentence, languages)
+                val translation = generator.translateSentence(sentence, languages)
                 if (run != generationRun || !isCurrentInput(batch.source)) {
                     if (run == generationRun) staleGeneration(run)
                     return
@@ -540,7 +542,7 @@ class CardEditorViewModel(
                 )
             }
             try {
-                val draft = generator.generate(batch.source.sentence, entry.card.term, languages)
+                val draft = generator.generate(sentence, entry.card.term, languages)
                 if (run != generationRun || !isCurrentInput(batch.source)) {
                     if (run == generationRun) staleGeneration(run)
                     return

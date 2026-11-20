@@ -44,7 +44,7 @@ class CardGenerationException(val failure: GenerationFailure, cause: Throwable? 
 interface CardGenerator {
     suspend fun prepare(report: (ModelPreparation) -> Unit)
     suspend fun translateSentence(sentence: String, languages: LanguagePair): String
-    suspend fun generate(sentence: String, expression: String, languages: LanguagePair): CardDraft
+    suspend fun generate(sentence: String?, expression: String, languages: LanguagePair): CardDraft
 }
 
 sealed interface DeckAccess {

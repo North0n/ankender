@@ -22,7 +22,11 @@ to its base form, and leave out details specific to the sentence. For example, `
 the headword is `stomach`. Retain complete selections such as `let alone`. Translate the whole
 headword, choose synonyms for that same unit, and use the whole inflected unit as the exercise answer.
 
-For a standalone word, use its dictionary form in the sense found in the source sentence.
+If no source sentence is supplied, treat the full input as one expression. Keep a multiword phrase
+together and choose one common meaning that fits it. Correct an obvious spelling mistake only if
+the intended expression is clear, such as `timiduty` for `timidity`.
+
+For an individual word, use its dictionary form in the selected sense.
 Normalize regular and irregular inflections: `ran` becomes `run`, `thrown` becomes `throw`,
 and `swaying` becomes `sway` when used as a verb. Correct a typo when the intended form is clear
 from the source, such as `trown` for `thrown`.
