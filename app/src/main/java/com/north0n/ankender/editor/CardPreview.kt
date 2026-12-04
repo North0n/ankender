@@ -29,6 +29,8 @@ import com.north0n.ankender.R
 import com.north0n.ankender.model.CardDraft
 import com.north0n.ankender.model.MAX_SYNONYMS
 import com.north0n.ankender.model.UsageExercise
+import com.north0n.ankender.model.formatVocabularyTranslation
+import com.north0n.ankender.model.vocabularyLine
 
 @Composable
 fun CardPreview(
@@ -53,8 +55,8 @@ fun CardPreview(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             CardHeading(
-                term = term,
-                expression = draft.expression,
+                title = (listOf(draft.expression.ifBlank { term }) + draft.synonyms)
+                    .joinToString(", ", transform = ::vocabularyLine),
                 editing = editing,
                 enabled = enabled,
                 onEdit = onEdit,
@@ -82,8 +84,7 @@ fun CardPreview(
 
 @Composable
 private fun CardHeading(
-    term: String,
-    expression: String,
+    title: String,
     editing: Boolean,
     enabled: Boolean,
     onEdit: () -> Unit,
@@ -94,7 +95,7 @@ private fun CardHeading(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = expression.ifBlank { term },
+            text = title,
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold,
@@ -112,17 +113,10 @@ private fun CardHeading(
 private fun ReadOnlyCard(draft: CardDraft, usageEnabled: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            text = draft.translation,
+            text = formatVocabularyTranslation(draft.translation),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (draft.synonyms.isNotEmpty()) {
-            Text(
-                text = draft.synonyms.joinToString(separator = "  ·  "),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
         val exercise = draft.exercise
         if (exercise != null) {
             Text(
@@ -201,9 +195,10 @@ private fun EditableCard(
             onValueChange = { onDraftChange(draft.copy(expression = it)) },
         )
         DraftField(
-            label = "Перевод",
+            label = stringResource(R.string.translation_label),
             value = draft.translation,
             enabled = enabled && noteEditable,
+            singleLine = true,
             onValueChange = { onDraftChange(draft.copy(translation = it)) },
         )
         var synonymsRaw by remember(term) {

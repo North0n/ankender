@@ -48,6 +48,18 @@ class GeneratedCardDraftTest {
     }
 
     @Test
+    fun formatsLegacyTranslationAlternativesOnOneLineWithoutChangingLiteralSlashes() {
+        val withAlternatives = JSONObject().apply {
+            put("expression", "reach 10 km/h")
+            put("translation", "достичь скорости 10 км/ч /\n разогнаться до 10 км/ч")
+        }
+        assertEquals(
+            "достичь скорости 10 км/ч, разогнаться до 10 км/ч",
+            parseGeneratedCardDraft(withAlternatives.toString()).translation,
+        )
+    }
+
+    @Test
     fun rejectsMissingAmbiguousAndSubwordAnswers() {
         val invalidExercises = listOf(
             UsageExercise("Missing", "She took a risk.", "ventured"),

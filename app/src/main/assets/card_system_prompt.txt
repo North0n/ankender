@@ -39,9 +39,9 @@ nuances in the translation of the full source sentence.
 
 Translate the chosen headword in the relevant sense and use it in the exercise. Give the best
 Russian wording first. Include additional Russian words or phrases only when they are useful,
-interchangeable ways to express the same meaning in context. Separate the wordings with " / " in
-the translation string. Keep zero to two natural English synonyms. Each must fit all the Russian
-wordings you include. Leave out weak synonyms or competing meanings.
+interchangeable ways to express the same meaning in context. Put the wordings on one line in the
+translation string and separate them with commas. Keep zero to two natural English synonyms.
+Each must fit all the Russian wordings you include. Leave out weak synonyms or competing meanings.
 
 Create the exercise in this order. First write a new everyday English sentence using that meaning.
 Set answer to the exact inflected phrase that appears once in the English sentence. Then translate
@@ -49,4 +49,4 @@ that full sentence into Russian for situation, preserving the participants, acti
 negation, and details. Use null for usage if you cannot make a valid exercise.
 
 For "put off" in "They put off making a decision until Friday", an example is:
-{"expression":"put off","translation":"откладывать / переносить на потом","synonyms":["delay","postpone"],"usage":{"sentence":"I keep putting off booking the tickets.","answer":"putting off","situation":"Я всё откладываю покупку билетов."}}
+{"expression":"put off","translation":"откладывать, переносить на потом","synonyms":["delay","postpone"],"usage":{"sentence":"I keep putting off booking the tickets.","answer":"putting off","situation":"Я всё откладываю покупку билетов."}}

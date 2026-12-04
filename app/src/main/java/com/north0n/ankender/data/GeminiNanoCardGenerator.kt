@@ -16,6 +16,7 @@ import com.north0n.ankender.model.LanguagePair
 import com.north0n.ankender.model.MAX_SYNONYMS
 import com.north0n.ankender.model.ModelPreparation
 import com.north0n.ankender.model.UsageExercise
+import com.north0n.ankender.model.formatVocabularyTranslation
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -50,7 +51,8 @@ is a phrase. Choose a common meaning when there is no source sentence.
 private const val CARD_RESPONSE = """
 Return exactly one JSON object with the keys expression, translation, synonyms, and usage.
 In the translation string, give the best Russian wording for the chosen sense first.
-Add another wording separated by " / " only if it is useful and interchangeable in that sense.
+Keep the translation on one line. Add another wording separated by a comma only if it is useful
+and interchangeable in that sense.
 Each English synonym must fit every Russian wording you kept. Return zero to $MAX_SYNONYMS strong
 synonyms, excluding expression itself.
 For usage, write sentence first: a new everyday English example using the same sense. Then set
@@ -201,7 +203,7 @@ class GeminiNanoCardGenerator(
 internal fun parseGeneratedCardDraft(rawOutput: String): CardDraft {
     val result = parseJsonObject(rawOutput)
     val expression = requireNonBlankString(result, "expression")
-    val translation = requireNonBlankString(result, "translation")
+    val translation = formatVocabularyTranslation(requireNonBlankString(result, "translation"))
     return CardDraft(
         expression = expression,
         translation = translation,

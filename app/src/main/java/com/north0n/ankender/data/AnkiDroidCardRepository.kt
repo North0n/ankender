@@ -19,6 +19,8 @@ import com.north0n.ankender.model.DeckAccess
 import com.north0n.ankender.model.LanguagePair
 import com.north0n.ankender.model.MAX_SYNONYMS
 import com.north0n.ankender.model.SaveResult
+import com.north0n.ankender.model.formatVocabularyTranslation
+import com.north0n.ankender.model.vocabularyLine
 import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.Locale
@@ -392,16 +394,17 @@ class AnkiDroidCardRepository(context: Context) : CardRepository {
     }
 
     private fun verifyStoredIdentity(note: TaggedNote, card: CardDraft) {
-        if (note.fields.size != LEGACY_VOCABULARY_FIELD_COUNT &&
-            note.fields.size != CURRENT_FIELD_COUNT
-        ) {
-            fail("Tagged AnkiDroid note ${note.id} has an unsupported field shape")
+        val translationIndex = when (note.fields.size) {
+            CURRENT_FIELD_COUNT -> 1
+            LEGACY_VOCABULARY_FIELD_COUNT, LEGACY_LINKED_FIELD_COUNT -> 2
+            else -> fail("Tagged AnkiDroid note ${note.id} has an unsupported field shape")
         }
         val storedExpression = normalizeRendered(note.fields[0])
-        val storedTranslation = normalizeRendered(note.fields[2])
-        if (storedExpression != normalizePhrase(card.expression) ||
-            storedTranslation != normalizePhrase(card.translation)
-        ) {
+        val expectedExpression = normalizePhrase(card.expression)
+        val expressionMatches = storedExpression == expectedExpression ||
+            (translationIndex == 1 && storedExpression.startsWith("$expectedExpression, "))
+        val storedTranslation = translationKey(decodeHtml(note.fields[translationIndex]))
+        if (!expressionMatches || storedTranslation != translationKey(card.translation)) {
             fail("AnkiDroid note ${note.id} has a conflicting stored identity")
         }
     }
@@ -455,14 +458,15 @@ class AnkiDroidCardRepository(context: Context) : CardRepository {
         }
     }
 
-    private fun expectedCardOrdinals(fields: List<String>): Set<Int> =
-        when (fields.size) {
-            LEGACY_VOCABULARY_FIELD_COUNT -> setOf(0, 1)
-            CURRENT_FIELD_COUNT ->
-                if (normalizeRendered(fields[USAGE_PROMPT_INDEX]).isBlank()) setOf(0, 1)
-                else setOf(0, 1, 2)
+    private fun expectedCardOrdinals(fields: List<String>): Set<Int> {
+        val prompt = when (fields.size) {
+            LEGACY_VOCABULARY_FIELD_COUNT -> ""
+            LEGACY_LINKED_FIELD_COUNT -> fields[4]
+            CURRENT_FIELD_COUNT -> fields[3]
             else -> fail("AnkiDroid note has an unsupported field shape")
         }
+        return if (normalizeRendered(prompt).isBlank()) setOf(0, 1) else setOf(0, 1, 2)
+    }
 
     private fun noteBelongsToDeck(noteId: Long, deckId: Long): Boolean {
         val cursor =
@@ -494,14 +498,14 @@ class AnkiDroidCardRepository(context: Context) : CardRepository {
     ): Boolean {
         if (!isEnglishRussian(languages)) return false
 
-        val expectedTranslation = normalizePhrase(card.translation)
+        val expectedTranslation = translationKey(card.translation)
         val expectedEnglish = englishForms(card.expression)
         if (expectedTranslation.isBlank() || expectedEnglish.isEmpty()) return false
 
         val cursor =
             resolver.query(
                 Note.CONTENT_URI_V2,
-                arrayOf(Note._ID, Note.MID, Note.FLDS),
+                arrayOf(Note.FLDS, Note.TAGS),
                 DECK_NOTE_SELECTION,
                 arrayOf(deckId.toString(), deckId.toString()),
                 null,
@@ -509,6 +513,7 @@ class AnkiDroidCardRepository(context: Context) : CardRepository {
 
         cursor.use {
             val fieldsColumn = it.getColumnIndexOrThrow(Note.FLDS)
+            val tagsColumn = it.getColumnIndexOrThrow(Note.TAGS)
             while (it.moveToNext()) {
                 val rawFields = it.getString(fieldsColumn) ?: continue
                 val fields = rawFields.split(FIELD_SEPARATOR)
@@ -516,9 +521,14 @@ class AnkiDroidCardRepository(context: Context) : CardRepository {
 
                 // My Words contains both normal and reversed Basic notes. Check both possible
                 // orientations, but require the complete normalized RU field to match exactly.
-                if (manualNoteMatches(fields, expectedEnglish, expectedTranslation)) {
-                    return true
+                val combinedEnglish = fields.size == CURRENT_FIELD_COUNT &&
+                    it.getString(tagsColumn).orEmpty().split(' ').any { tag -> tag.startsWith(TAG_PREFIX) }
+                val matches = if (combinedEnglish) {
+                    manualOrientationMatches(fields[0], fields[1], expectedEnglish, expectedTranslation)
+                } else {
+                    manualNoteMatches(fields, expectedEnglish, expectedTranslation)
                 }
+                if (matches) return true
             }
         }
         return false
@@ -529,18 +539,11 @@ class AnkiDroidCardRepository(context: Context) : CardRepository {
         expectedEnglish: Set<String>,
         expectedTranslation: String,
     ): Boolean {
-        // Ankender's vocabulary note keeps Expression, Synonyms and Translation in separate
-        // fields. The requested expression is the only candidate; synonyms from the new draft
-        // must not make a different meaning look like a duplicate.
-        if (fields.size >= 3 &&
-            manualOrientationMatches(
-                fields[0] + ", " + fields[1],
-                fields[2],
-                expectedEnglish,
-                expectedTranslation,
-            )
-        ) {
-            return true
+        // Older Ankender notes keep the expression and synonyms in separate fields. Match
+        // each field on its own so an expression containing a comma stays intact.
+        if (fields.size >= 3 && translationKey(decodeHtml(fields[2])) == expectedTranslation) {
+            val english = manualEnglishTokens(fields[0]) + manualEnglishTokens(fields[1])
+            if (english.any { it in expectedEnglish }) return true
         }
 
         // My Words legacy notes use Basic/Basic (optional reversed card): Front and Back can be
@@ -555,7 +558,7 @@ class AnkiDroidCardRepository(context: Context) : CardRepository {
         expectedEnglish: Set<String>,
         expectedTranslation: String,
     ): Boolean {
-        if (normalizeRendered(russianField) != expectedTranslation) return false
+        if (translationKey(decodeHtml(russianField)) != expectedTranslation) return false
         return manualEnglishTokens(englishField).any { it in expectedEnglish }
     }
 
@@ -590,20 +593,19 @@ class AnkiDroidCardRepository(context: Context) : CardRepository {
     }
 
     private fun noteFields(card: CardDraft, usage: PreparedUsage?): Array<String> {
-        val expression = requireNonBlank(card.expression, "expression")
-        val translation = requireNonBlank(card.translation, "translation")
+        val expression = requireNonBlank(vocabularyLine(card.expression), "expression")
+        val translation = requireNonBlank(formatVocabularyTranslation(card.translation), "translation")
         val expressionKey = normalizePhrase(expression)
         val synonyms =
-            card.synonyms.asSequence()
-                .map { normalizeFieldText(it).trim() }
+            card.synonyms
+                .map { vocabularyLine(normalizeFieldText(it)) }
                 .filter { it.isNotBlank() }
                 .filter { normalizePhrase(it) != expressionKey }
                 .distinctBy { normalizePhrase(it) }
                 .take(MAX_SYNONYMS)
-                .joinToString(", ")
+        val english = (listOf(expression) + synonyms).joinToString(", ")
         return arrayOf(
-            encodeField(expression),
-            encodeField(synonyms, allowBlank = true),
+            encodeField(english),
             encodeField(translation),
             encodeField(usage?.situation.orEmpty(), allowBlank = true),
             usage?.prompt.orEmpty(),
@@ -650,7 +652,7 @@ class AnkiDroidCardRepository(context: Context) : CardRepository {
                 .put(normalizePhrase(languages.source))
                 .put(normalizePhrase(languages.target))
                 .put(normalizePhrase(card.expression))
-                .put(normalizePhrase(card.translation))
+                .put(translationKey(card.translation))
         val digest = MessageDigest.getInstance("SHA-256").digest(identity.toString().toByteArray(Charsets.UTF_8))
         val hex = digest.joinToString(separator = "") { byte -> "%02x".format(Locale.ROOT, byte) }
         return "$TAG_PREFIX$hex"
@@ -670,6 +672,8 @@ class AnkiDroidCardRepository(context: Context) : CardRepository {
 
     private fun normalizeRendered(value: String): String =
         normalizePhrase(decodeHtml(value))
+
+    private fun translationKey(value: String): String = normalizePhrase(formatVocabularyTranslation(value))
 
     private fun decodeHtml(value: String): String =
         Html.fromHtml(value, Html.FROM_HTML_MODE_LEGACY).toString()
@@ -763,11 +767,11 @@ class AnkiDroidCardRepository(context: Context) : CardRepository {
         private const val ANSWER_BLANK = "_____"
         private const val MY_WORDS_DECK_NAME = "My Words"
         private const val LEGACY_VOCABULARY_FIELD_COUNT = 3
-        private const val CURRENT_FIELD_COUNT = 6
-        private const val USAGE_PROMPT_INDEX = 4
+        private const val LEGACY_LINKED_FIELD_COUNT = 6
+        private const val CURRENT_FIELD_COUNT = 5
         private const val DECK_NOTE_SELECTION = "id IN (SELECT nid FROM cards WHERE did = ? OR odid = ?)"
         private const val TAG_SELECTION = "instr(' ' || trim(tags) || ' ', ?) > 0"
-        private const val ENGLISH_SIDE = "{{Expression}}{{#Synonyms}}<br>{{Synonyms}}{{/Synonyms}}"
+        private const val ENGLISH_SIDE = "{{Expression}}"
         private const val SHOW_QUESTION = "{{FrontSide}}<hr>"
         private val ENGLISH_LIST_SEPARATOR = Regex("[,;]")
         private val WHITESPACE_REGEX = Regex("\\s+")
@@ -777,7 +781,6 @@ class AnkiDroidCardRepository(context: Context) : CardRepository {
                 modelName = "Ankender",
                 fields = listOf(
                     "Expression",
-                    "Synonyms",
                     "Translation",
                     "UsageSituation",
                     "UsagePrompt",

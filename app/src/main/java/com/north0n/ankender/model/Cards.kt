@@ -1,6 +1,12 @@
 package com.north0n.ankender.model
 
 internal const val MAX_SYNONYMS = 2
+private val vocabularyWhitespace = Regex("[\\s\\p{Zs}]+")
+
+internal fun vocabularyLine(text: String): String = text.replace(vocabularyWhitespace, " ").trim()
+
+internal fun formatVocabularyTranslation(translation: String): String =
+    vocabularyLine(translation).replace(" / ", ", ")
 
 data class LanguagePair(val source: String, val target: String)
 
