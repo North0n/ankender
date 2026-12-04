@@ -767,6 +767,8 @@ class AnkiDroidCardRepository(context: Context) : CardRepository {
         private const val USAGE_PROMPT_INDEX = 4
         private const val DECK_NOTE_SELECTION = "id IN (SELECT nid FROM cards WHERE did = ? OR odid = ?)"
         private const val TAG_SELECTION = "instr(' ' || trim(tags) || ' ', ?) > 0"
+        private const val ENGLISH_SIDE = "{{Expression}}{{#Synonyms}}<br>{{Synonyms}}{{/Synonyms}}"
+        private const val SHOW_QUESTION = "{{FrontSide}}<hr>"
         private val ENGLISH_LIST_SEPARATOR = Regex("[,;]")
         private val WHITESPACE_REGEX = Regex("\\s+")
 
@@ -783,19 +785,19 @@ class AnkiDroidCardRepository(context: Context) : CardRepository {
                 ),
                 templates = listOf(
                     TemplateSpec(
-                        "Forward",
-                        "{{Expression}}{{#Synonyms}}<br>{{Synonyms}}{{/Synonyms}}",
-                        "{{Translation}}",
-                    ),
-                    TemplateSpec(
                         "Reverse",
                         "{{Translation}}",
-                        "{{Expression}}{{#Synonyms}}<br>{{Synonyms}}{{/Synonyms}}",
+                        SHOW_QUESTION + ENGLISH_SIDE,
+                    ),
+                    TemplateSpec(
+                        "Forward",
+                        ENGLISH_SIDE,
+                        SHOW_QUESTION + "{{Translation}}",
                     ),
                     TemplateSpec(
                         "Usage",
                         "{{#UsagePrompt}}{{UsageSituation}}<br>{{UsagePrompt}}{{/UsagePrompt}}",
-                        "{{UsageAnswer}}",
+                        SHOW_QUESTION + "{{UsageAnswer}}",
                     ),
                 ),
             )
