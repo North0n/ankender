@@ -25,6 +25,7 @@ class LocalReadingDraftStoreTest {
                     expression = "venture",
                     translation = "решаться",
                     synonyms = listOf("dare"),
+                    pronunciations = mapOf("venture" to "ˈvɛntʃɚ", "dare" to "dɛr"),
                     exercise = UsageExercise(
                         situation = "Он решился сказать правду.",
                         sentence = "He ventured to tell the truth.",
@@ -59,7 +60,27 @@ class LocalReadingDraftStoreTest {
         legacy.getJSONArray("entries").getJSONObject(0).apply {
             remove("saveResult")
             put("vocabularySave", "Added")
+            getJSONObject("draft").remove("pronunciations")
         }
-        assertEquals(draft, decodeReadingDraft(legacy.toString()))
+        val entry = draft.entries.single()
+        val oldEntry = entry.copy(draft = entry.draft!!.copy(pronunciations = emptyMap()))
+        assertEquals(draft.copy(entries = listOf(oldEntry)), decodeReadingDraft(legacy.toString()))
+    }
+
+    @Test
+    fun restoresAnUnfinishedCorrectionWithNormalizedPhraseSpacing() {
+        val edited = CardDraft("put  off", "отложить", emptyList(), pronunciations = mapOf("put off" to "[pʊt "))
+        val input = ReadingDraft(entries = listOf(ReadingCard(term = "put off", draft = edited)))
+        assertEquals(input, decodeReadingDraft(encodeReadingDraft(input)))
+    }
+
+    @Test
+    fun dropsStalePronunciationsAfterAnEditWithoutReassigningThem() {
+        val edited = JSONObject(encodeReadingDraft(draft))
+        edited.getJSONArray("entries").getJSONObject(0).getJSONObject("draft")
+            .getJSONArray("synonyms").put(0, "risk")
+        val restored = decodeReadingDraft(edited.toString()).entries.single().draft!!
+        assertEquals(listOf("risk"), restored.synonyms)
+        assertEquals(mapOf("venture" to "ˈvɛntʃɚ"), restored.pronunciations)
     }
 }

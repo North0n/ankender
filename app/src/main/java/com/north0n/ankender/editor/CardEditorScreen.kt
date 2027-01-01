@@ -633,5 +633,6 @@ private fun errorText(error: EditorError): Int = when (error) {
     EditorError.NoDeck -> R.string.error_no_deck
     EditorError.NoCards -> R.string.error_no_cards
     EditorError.InputChanged -> R.string.error_input_changed
+    EditorError.MissingIpa -> R.string.error_pronunciation
     EditorError.SaveFailed -> R.string.error_save
 }

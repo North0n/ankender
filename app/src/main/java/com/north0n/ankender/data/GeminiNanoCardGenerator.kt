@@ -17,11 +17,15 @@ import com.north0n.ankender.model.MAX_SYNONYMS
 import com.north0n.ankender.model.ModelPreparation
 import com.north0n.ankender.model.UsageExercise
 import com.north0n.ankender.model.formatVocabularyTranslation
+import com.north0n.ankender.model.normalizeIpa
+import com.north0n.ankender.model.vocabularyLine
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -49,12 +53,14 @@ is a phrase. Choose a common meaning when there is no source sentence.
 """
 
 private const val CARD_RESPONSE = """
-Return exactly one JSON object with the keys expression, translation, synonyms, and usage.
+Return exactly one JSON object with the keys expression, translation, synonyms, pronunciations, and usage.
 In the translation string, give the best Russian wording for the chosen sense first.
 Keep the translation on one line. Add another wording separated by a comma only if it is useful
 and interchangeable in that sense.
 Each English synonym must fit every Russian wording you kept. Return zero to $MAX_SYNONYMS strong
 synonyms, excluding expression itself.
+In pronunciations, map the exact expression and each exact synonym to its General American IPA
+in this sense. Transcribe whole phrases. Include stress marks and omit brackets and slashes.
 For usage, write sentence first: a new everyday English example using the same sense. Then set
 answer to the exact inflected substring that occurs once in sentence. Finally set situation to the
 complete natural Russian translation of that exact English example. Keep the same participants,
@@ -63,6 +69,7 @@ action, tense, negation, and details. If you cannot create a valid exercise, set
 
 class GeminiNanoCardGenerator(
     private val systemPrompt: String,
+    private val pronunciations: AmericanPronunciations,
 ) : CardGenerator {
     private val model: GenerativeModel by lazy { Generation.getClient() }
 
@@ -113,7 +120,8 @@ class GeminiNanoCardGenerator(
                 "expression" to expression,
             )
         }
-        val draft = parseGeneratedCardDraft(requestRaw(prompt))
+        val parsed = parseGeneratedCardDraft(requestRaw(prompt))
+        val draft = withContext(Dispatchers.IO) { pronunciations.generated(parsed) }
         val example = draft.exercise?.sentence ?: return draft
         return if (normalizeExample(example) == normalizeExample(sentence ?: expression)) {
             draft.copy(exercise = null)
@@ -204,12 +212,29 @@ internal fun parseGeneratedCardDraft(rawOutput: String): CardDraft {
     val result = parseJsonObject(rawOutput)
     val expression = requireNonBlankString(result, "expression")
     val translation = formatVocabularyTranslation(requireNonBlankString(result, "translation"))
+    val synonyms = parseSynonyms(result, expression)
     return CardDraft(
         expression = expression,
         translation = translation,
-        synonyms = parseSynonyms(result, expression),
+        synonyms = synonyms,
         exercise = parseUsageExercise(result),
+        pronunciations = result.readPronunciations(expression, synonyms, ::normalizeIpa),
     )
+}
+
+internal fun JSONObject.readPronunciations(
+    expression: String,
+    synonyms: List<String>,
+    decode: (String) -> String?,
+): Map<String, String> {
+    val values = optJSONObject("pronunciations") ?: return emptyMap()
+    return buildMap {
+        for (term in listOf(expression) + synonyms) {
+            val key = vocabularyLine(term)
+            val raw = (values.opt(key) ?: values.opt(term.trim())) as? String ?: continue
+            decode(raw)?.let { put(key, it) }
+        }
+    }
 }
 
 internal fun parseSentenceTranslation(rawOutput: String): String {

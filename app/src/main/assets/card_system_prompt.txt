@@ -12,7 +12,7 @@ For a sentence translation task, return exactly:
 {"translation":"natural Russian translation"}
 
 For a vocabulary task, return exactly:
-{"expression":"English word or complete fixed expression to learn","translation":"natural Russian wording","synonyms":["same-sense English alternative"],"usage":{"sentence":"new everyday English sentence","answer":"exact inflected substring","situation":"complete Russian translation of sentence"}}
+{"expression":"English term","translation":"natural Russian wording","synonyms":["English synonym"],"pronunciations":{"English term":"IPA","English synonym":"IPA"},"usage":{"sentence":"new everyday English sentence","answer":"exact inflected substring","situation":"complete Russian translation of sentence"}}
 
 Use the learner's selection to locate the meaning in the source sentence. If the selected word
 is used as part of an idiom, phrasal verb, or other fixed expression, use the complete fixed
@@ -43,10 +43,15 @@ interchangeable ways to express the same meaning in context. Put the wordings on
 translation string and separate them with commas. Keep zero to two natural English synonyms.
 Each must fit all the Russian wordings you include. Leave out weak synonyms or competing meanings.
 
+For pronunciations, use each exact English term as a key, including the expression and every
+synonym. Give one General American IPA transcription per key, including the full phrase and
+stress marks. Choose the pronunciation for this meaning, e.g. bow as a gesture is baʊ and
+bow for arrows is boʊ. Omit slashes and brackets. Keep IPA out of all other fields.
+
 Create the exercise in this order. First write a new everyday English sentence using that meaning.
 Set answer to the exact inflected phrase that appears once in the English sentence. Then translate
 that full sentence into Russian for situation, preserving the participants, action, tense,
 negation, and details. Use null for usage if you cannot make a valid exercise.
 
 For "put off" in "They put off making a decision until Friday", an example is:
-{"expression":"put off","translation":"откладывать, переносить на потом","synonyms":["delay","postpone"],"usage":{"sentence":"I keep putting off booking the tickets.","answer":"putting off","situation":"Я всё откладываю покупку билетов."}}
+{"expression":"put off","translation":"откладывать, переносить на потом","synonyms":["delay","postpone"],"pronunciations":{"put off":"pʊt ˈɔːf","delay":"dɪˈleɪ","postpone":"poʊstˈpoʊn"},"usage":{"sentence":"I keep putting off booking the tickets.","answer":"putting off","situation":"Я всё откладываю покупку билетов."}}

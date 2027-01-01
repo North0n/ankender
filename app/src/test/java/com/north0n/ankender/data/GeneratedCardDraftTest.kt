@@ -4,6 +4,7 @@ import com.north0n.ankender.model.CardDraft
 import com.north0n.ankender.model.CardGenerationException
 import com.north0n.ankender.model.GenerationFailure
 import com.north0n.ankender.model.UsageExercise
+import com.north0n.ankender.model.normalizeIpa
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -45,6 +46,43 @@ class GeneratedCardDraftTest {
             parseGeneratedCardDraft(fenced),
         )
         assertEquals(4..11, exercise.answerRange())
+    }
+
+    @Test
+    fun keepsWholePhrasePronunciationsWithTheirTermsAfterFilteringSynonyms() {
+        val card = parseGeneratedCardDraft(
+            """
+            {
+              "expression": " put off ", "translation": "откладывать",
+              "synonyms": ["PUT OFF", "delay", "", " delay ", "postpone", "defer"],
+              "pronunciations": {
+                "postpone": "/poʊstˈpoʊn/", "defer": "dɪˈfɝ",
+                "put off": "[pʊt  ˈɔ:f]", "PUT OFF": "pʊt"
+              }
+            }
+            """.trimIndent(),
+        )
+        assertEquals(listOf("delay", "postpone"), card.synonyms)
+        assertEquals(mapOf("put off" to "pʊt ˈɔːf", "postpone" to "poʊstˈpoʊn"), card.pronunciations)
+    }
+
+    @Test
+    fun dropsMalformedPronunciationsWithoutLosingTheRestOfTheCard() {
+        val original = parseGeneratedCardDraft(response)
+        val result = JSONObject(response)
+        result.put("pronunciations", "bad response")
+        assertEquals(original, parseGeneratedCardDraft(result.toString()))
+        val pronunciations = JSONObject().put("dare", "dɛr")
+        result.put("pronunciations", pronunciations)
+        val invalid = listOf(42, JSONObject.NULL, "null", "not ipa", "[]", "[ˈ]", "/vɛntʃɚ", "<b>vɛntʃɚ</b>", "венчер")
+        for (bad in invalid) {
+            pronunciations.put("venture", bad)
+            assertEquals(
+                original.copy(pronunciations = mapOf("dare" to "dɛr")),
+                parseGeneratedCardDraft(result.toString()),
+            )
+        }
+        assertEquals("dʒaɪˈɡæntɪk", normalizeIpa(" /dʒaɪˈgæntɪk/ "))
     }
 
     @Test

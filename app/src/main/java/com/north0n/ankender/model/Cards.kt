@@ -8,6 +8,19 @@ internal fun vocabularyLine(text: String): String = text.replace(vocabularyWhite
 internal fun formatVocabularyTranslation(translation: String): String =
     vocabularyLine(translation).replace(" / ", ", ")
 
+private const val IPA_VOWELS = "iɪɛæɑɔʊuʌəɚɝ"
+private val ipaSounds = Regex("(?:a[ɪʊ]|oʊ|eɪ|[${IPA_VOWELS}pbtdkɡfvθðszʃʒhmnŋlɫɹrwjɾʔːˈˌ. ])+")
+
+internal fun normalizeIpa(value: String): String? {
+    val ipa = vocabularyLine(value)
+        .removeSurrounding("[", "]")
+        .removeSurrounding("/")
+        .trim()
+        .replace(':', 'ː')
+        .replace('g', 'ɡ')
+    return ipa.takeIf { it != "null" && it.matches(ipaSounds) && it.any { symbol -> symbol in IPA_VOWELS } }
+}
+
 data class LanguagePair(val source: String, val target: String)
 
 data class Deck(val id: Long, val title: String)
@@ -27,7 +40,17 @@ data class CardDraft(
     val translation: String,
     val synonyms: List<String>,
     val exercise: UsageExercise? = null,
+    val pronunciations: Map<String, String> = emptyMap(),
 )
+
+internal fun CardDraft.englishTerms(): List<String> =
+    (listOf(expression) + synonyms)
+        .map(::vocabularyLine)
+        .filter(String::isNotBlank)
+        .distinctBy { it.lowercase() }
+        .take(1 + MAX_SYNONYMS)
+
+class MissingPronunciation(val term: String) : Exception()
 
 sealed interface ModelPreparation {
     data object Checking : ModelPreparation

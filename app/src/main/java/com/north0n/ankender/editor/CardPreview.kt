@@ -29,6 +29,7 @@ import com.north0n.ankender.R
 import com.north0n.ankender.model.CardDraft
 import com.north0n.ankender.model.MAX_SYNONYMS
 import com.north0n.ankender.model.UsageExercise
+import com.north0n.ankender.model.englishTerms
 import com.north0n.ankender.model.formatVocabularyTranslation
 import com.north0n.ankender.model.vocabularyLine
 
@@ -224,6 +225,17 @@ private fun EditableCard(
         )
 
         val exercise = draft.exercise
+        draft.englishTerms().forEach { english ->
+            DraftField(
+                label = stringResource(R.string.pronunciation_label, english),
+                value = draft.pronunciations[english].orEmpty(),
+                enabled = enabled && noteEditable,
+                singleLine = true,
+                onValueChange = { ipa ->
+                    onDraftChange(draft.copy(pronunciations = draft.pronunciations + (english to ipa)))
+                },
+            )
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(
                 checked = usageEnabled,

@@ -25,6 +25,8 @@
     <string name="card_retry_hint">Не удалось подготовить. Переведи ещё раз.</string>
     <string name="invalid_vocabulary">Нужны выражение и перевод.</string>
     <string name="synonyms_label">Синонимы (до %1$d, через запятую)</string>
+    <string name="pronunciation_label">IPA (США) · %1$s</string>
+    <string name="error_pronunciation">Проверь транскрипцию в редакторе. Если словарь не нашёл слово, впиши её вручную.</string>
     <string name="usage_add">Добавить третью карточку</string>
     <string name="usage_situation_label">Ситуация по-русски</string>
     <string name="usage_situation">Ситуация</string>

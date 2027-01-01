@@ -65,6 +65,7 @@ private fun encodeEntry(entry: ReadingCard): JSONObject = JSONObject()
             .put("expression", draft.expression)
             .put("translation", draft.translation)
             .put("synonyms", JSONArray(draft.synonyms))
+            .put("pronunciations", JSONObject(draft.pronunciations))
             .put("exercise", draft.exercise?.let { exercise ->
                 JSONObject()
                     .put("situation", exercise.situation)
@@ -78,10 +79,14 @@ private fun encodeEntry(entry: ReadingCard): JSONObject = JSONObject()
 private fun decodeEntry(entry: JSONObject): ReadingCard = ReadingCard(
     term = entry.getString("term"),
     draft = entry.optJSONObject("draft")?.let { draft ->
+        val expression = draft.getString("expression")
+        val synonyms = readStrings(draft.getJSONArray("synonyms")).take(MAX_SYNONYMS)
         CardDraft(
-            expression = draft.getString("expression"),
+            expression = expression,
             translation = draft.getString("translation"),
-            synonyms = readStrings(draft.getJSONArray("synonyms")).take(MAX_SYNONYMS),
+            synonyms = synonyms,
+            // Keep unfinished edits until the learner saves the card.
+            pronunciations = draft.readPronunciations(expression, synonyms) { it },
             exercise = draft.optJSONObject("exercise")?.let {
                 UsageExercise(
                     situation = it.getString("situation"),

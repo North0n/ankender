@@ -17,10 +17,8 @@ import com.north0n.ankender.model.CardRepository
 import com.north0n.ankender.model.Deck
 import com.north0n.ankender.model.DeckAccess
 import com.north0n.ankender.model.LanguagePair
-import com.north0n.ankender.model.MAX_SYNONYMS
 import com.north0n.ankender.model.SaveResult
 import com.north0n.ankender.model.formatVocabularyTranslation
-import com.north0n.ankender.model.vocabularyLine
 import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.Locale
@@ -32,7 +30,10 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
 /** A card repository backed by AnkiDroid's public content-provider API. */
-class AnkiDroidCardRepository(context: Context) : CardRepository {
+class AnkiDroidCardRepository(
+    context: Context,
+    private val pronunciations: AmericanPronunciations,
+) : CardRepository {
     private val appContext = context.applicationContext
     private val resolver = appContext.contentResolver
     private val api = AddContentApi(appContext)
@@ -99,9 +100,9 @@ class AnkiDroidCardRepository(context: Context) : CardRepository {
             return SaveResult.Duplicate
         }
 
+        val fields = noteFields(pronunciations.forSave(card), usage)
         val modelId = findOrCreateModel()
         requireWritableDeck(deckId)
-        val fields = noteFields(card, usage)
 
         val added = api.addNotes(modelId, deckId, listOf(fields), listOf(setOf(tag)))
         if (added != 1) {
@@ -593,19 +594,9 @@ class AnkiDroidCardRepository(context: Context) : CardRepository {
     }
 
     private fun noteFields(card: CardDraft, usage: PreparedUsage?): Array<String> {
-        val expression = requireNonBlank(vocabularyLine(card.expression), "expression")
         val translation = requireNonBlank(formatVocabularyTranslation(card.translation), "translation")
-        val expressionKey = normalizePhrase(expression)
-        val synonyms =
-            card.synonyms
-                .map { vocabularyLine(normalizeFieldText(it)) }
-                .filter { it.isNotBlank() }
-                .filter { normalizePhrase(it) != expressionKey }
-                .distinctBy { normalizePhrase(it) }
-                .take(MAX_SYNONYMS)
-        val english = (listOf(expression) + synonyms).joinToString(", ")
         return arrayOf(
-            encodeField(english),
+            card.englishField { encodeField(it) },
             encodeField(translation),
             encodeField(usage?.situation.orEmpty(), allowBlank = true),
             usage?.prompt.orEmpty(),
@@ -790,7 +781,7 @@ class AnkiDroidCardRepository(context: Context) : CardRepository {
                     TemplateSpec(
                         "Reverse",
                         "{{Translation}}",
-                        SHOW_QUESTION + ENGLISH_SIDE,
+                        REVERSE_ANSWER,
                     ),
                     TemplateSpec(
                         "Forward",

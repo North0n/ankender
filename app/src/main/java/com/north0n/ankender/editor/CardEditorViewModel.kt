@@ -15,6 +15,7 @@ import com.north0n.ankender.model.CardRepository
 import com.north0n.ankender.model.DeckAccess
 import com.north0n.ankender.model.GenerationFailure
 import com.north0n.ankender.model.LanguagePair
+import com.north0n.ankender.model.MissingPronunciation
 import com.north0n.ankender.model.ModelPreparation
 import com.north0n.ankender.model.ReadingCard
 import com.north0n.ankender.model.ReadingDraft
@@ -43,6 +44,7 @@ enum class EditorError {
     NoDeck,
     NoCards,
     InputChanged,
+    MissingIpa,
     SaveFailed,
 }
 
@@ -633,6 +635,9 @@ class CardEditorViewModel(
             null
         } catch (cancelled: CancellationException) {
             throw cancelled
+        } catch (_: MissingPronunciation) {
+            updateEntry(index) { it.copy(status = DraftStatus.Failed, error = EditorError.MissingIpa) }
+            EditorError.MissingIpa
         } catch (_: Exception) {
             updateEntry(index) { current ->
                 current.copy(status = DraftStatus.Failed, error = EditorError.SaveFailed)
