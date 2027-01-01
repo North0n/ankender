@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
+import com.north0n.ankender.BuildConfig
 import java.io.File
 
 class UpdateFileProvider : FileProvider()
@@ -26,11 +27,14 @@ internal fun Context.verifyUpdate(apk: File, release: Release) {
         PackageManager.GET_SIGNATURES
     }
     val installed = packageManager.getPackageInfo(packageName, flags)
-    val candidate = checkNotNull(packageManager.getPackageArchiveInfo(apk.absolutePath, flags))
-    check(candidate.packageName == packageName && candidate.versionName == release.version)
-    check(PackageInfoCompat.getLongVersionCode(candidate) > PackageInfoCompat.getLongVersionCode(installed))
+    val candidate = packageManager.getPackageArchiveInfo(apk.absolutePath, flags)
+        ?: throw InvalidUpdate(Check.PACKAGE)
+    if (candidate.packageName != packageName) throw InvalidUpdate(Check.PACKAGE)
+    if (candidate.versionName != release.version ||
+        PackageInfoCompat.getLongVersionCode(candidate) <= PackageInfoCompat.getLongVersionCode(installed)
+    ) throw InvalidUpdate(Check.VERSION)
     val trusted = installed.signers()
-    check(trusted.isNotEmpty() && candidate.signers() == trusted)
+    if (trusted.isEmpty() || candidate.signers() != trusted) throw InvalidUpdate(Check.SIGNER)
 }
 
 internal fun Context.openInstaller(apk: File) {
@@ -40,4 +44,19 @@ internal fun Context.openInstaller(apk: File) {
             .setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
     )
+}
+
+internal fun Context.shareUpdateReport(release: Release, report: String) {
+    val folder = File(cacheDir, "updates").apply { mkdirs() }
+    val file = File.createTempFile("ankender-update-", ".txt", folder)
+    file.writeText(
+        "Ankender ${BuildConfig.VERSION_NAME} -> ${release.version}\n" +
+            "Android API ${Build.VERSION.SDK_INT}, expected_bytes=${release.size}\n$report\n",
+    )
+    val uri = FileProvider.getUriForFile(this, "$packageName.updates", file)
+    val share = Intent(Intent.ACTION_SEND)
+        .setType("text/plain")
+        .putExtra(Intent.EXTRA_STREAM, uri)
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    startActivity(Intent.createChooser(share, null))
 }

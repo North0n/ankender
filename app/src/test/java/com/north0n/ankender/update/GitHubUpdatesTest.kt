@@ -77,6 +77,20 @@ class GitHubUpdatesTest {
     }
 
     @Test
+    fun buildsTheAlternateDownloadUrlFromTheVerifiedAssetIdOnly() {
+        val data = metadata()
+        val asset = data.getJSONArray("assets").getJSONObject(0)
+        asset.put("id", 9876543210L)
+        asset.put("url", "https://example.com/untrusted")
+        assertEquals(
+            "https://api.github.com/repos/North0n/ankender/releases/assets/9876543210",
+            newerRelease(data.toString(), "0.2.5")?.apiUrl,
+        )
+        asset.put("id", -1)
+        assertNull(newerRelease(data.toString(), "0.2.5")?.apiUrl)
+    }
+
+    @Test
     fun laterDefersJustThatVersionForOneDay() {
         val day = TimeUnit.DAYS.toMillis(1)
         assertTrue(isDeferred("0.2.5", "0.2.5", 10, day + 9))

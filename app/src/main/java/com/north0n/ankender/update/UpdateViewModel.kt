@@ -15,6 +15,8 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -24,9 +26,19 @@ internal fun isDeferred(version: String, deferred: String?, since: Long, now: Lo
 
 internal sealed interface UpdatePrompt {
     val release: Release
-    data class Offer(override val release: Release, val failed: Boolean = false) : UpdatePrompt
-    data class Downloading(override val release: Release) : UpdatePrompt
-    data class Ready(override val release: Release, val apk: File) : UpdatePrompt
+    data class Offer(
+        override val release: Release,
+        val failure: Step? = null,
+        val report: String? = null,
+    ) : UpdatePrompt
+
+    data class Downloading(val transfer: UpdateTransfer) : UpdatePrompt {
+        override val release get() = transfer.release
+    }
+
+    data class Ready(val transfer: UpdateTransfer, val apk: File) : UpdatePrompt {
+        override val release get() = transfer.release
+    }
 }
 
 internal class UpdateViewModel(private val app: Application) : AndroidViewModel(app) {
@@ -78,40 +90,61 @@ internal class UpdateViewModel(private val app: Application) : AndroidViewModel(
 
     fun download() {
         val release = (prompt as? UpdatePrompt.Offer)?.release ?: return
-        prompt = UpdatePrompt.Downloading(release)
+        val transfer = UpdateTransfer(release)
+        val downloading = UpdatePrompt.Downloading(transfer)
+        prompt = downloading
         download = viewModelScope.launch {
             var apk: File? = null
             try {
-                val verified = withContext(Dispatchers.IO) {
+                val file = withContext(Dispatchers.IO) {
                     folder.mkdirs()
                     val file = File.createTempFile("ankender-", ".apk", folder)
                     apk = file
-                    downloadUpdate(release, file)
+                    downloadUpdate(transfer, file)
+                    transfer.verifying()
                     app.verifyUpdate(file, release)
                     file
                 }
-                prompt = UpdatePrompt.Ready(release, verified)
-            } catch (cancelled: CancellationException) {
-                apk?.delete()
-                throw cancelled
-            } catch (_: Exception) {
-                apk?.delete()
-                // A blocking read may fail after the user has cancelled the download.
+                prompt = UpdatePrompt.Ready(transfer, file)
+                apk = null // The installer needs this file after control leaves the app.
+            } catch (e: Exception) {
                 ensureActive()
-                prompt = UpdatePrompt.Offer(release, failed = true)
+                if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                if (e is InvalidUpdate) transfer.verifying()
+                prompt = UpdatePrompt.Offer(release, transfer.progress.value.step, transfer.report(e))
+            } finally {
+                apk?.delete()
             }
         }
+        // A blocked platform call (e.g. Android's package parser) need not
+        // cooperate with coroutine cancellation. Bound the UI wait separately.
+        val watchdog = viewModelScope.launch {
+            delay(110_000)
+            if (prompt === downloading) {
+                download?.cancel()
+                val error = java.util.concurrent.TimeoutException()
+                prompt = UpdatePrompt.Offer(release, transfer.progress.value.step, transfer.report(error))
+            }
+        }
+        download?.invokeOnCompletion { watchdog.cancel() }
     }
 
     fun cancelDownload() {
+        if (prompt !is UpdatePrompt.Downloading) return
         download?.cancel()
         prompt = null
     }
 
-    fun installFailed() {
+    fun installFailed(error: RuntimeException) {
         val current = prompt ?: return
-        if (current is UpdatePrompt.Ready) current.apk.delete()
-        prompt = UpdatePrompt.Offer(current.release, failed = true)
+        val transfer = if (current is UpdatePrompt.Ready) {
+            current.apk.delete()
+            current.transfer
+        } else {
+            UpdateTransfer(current.release)
+        }
+        transfer.progress.value = transfer.progress.value.copy(step = Step.INSTALLER)
+        prompt = UpdatePrompt.Offer(current.release, Step.INSTALLER, transfer.report(error))
     }
 
     fun installerOpened() {

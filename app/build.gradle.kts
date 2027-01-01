@@ -14,8 +14,8 @@ android {
         applicationId = "com.north0n.ankender"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.2.6"
+        versionCode = 9
+        versionName = "0.2.7"
     }
 
     buildFeatures {
@@ -41,6 +41,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.10.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
+    implementation("com.squareup.okhttp3:okhttp:5.3.2")
     implementation("com.google.mlkit:genai-prompt:1.0.0-beta4")
     implementation("com.github.ankidroid:Anki-Android:api-v1.1.0")
     testImplementation("junit:junit:4.13.2")
