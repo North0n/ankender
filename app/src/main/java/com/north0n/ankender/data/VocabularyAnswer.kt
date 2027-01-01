@@ -3,24 +3,36 @@ package com.north0n.ankender.data
 import com.north0n.ankender.model.CardDraft
 import com.north0n.ankender.model.englishTerms
 
-// Only the reverse answer loads this CSS. The same field still reads as plain
-// comma-separated English on the forward card and in Anki's duplicate checks.
-internal const val REVERSE_ANSWER = """{{FrontSide}}<hr><style>
-.ak-term { display: block; margin: .55em 0; }
-.ak-sep { display: none; }
-.ak-term[data-ipa]::after {
-  content: "[" attr(data-ipa) "]";
-  display: inline-block;
-  max-width: 100%;
-  margin-left: .45em;
-  overflow-wrap: anywhere;
-  font-size: .92em;
-  opacity: .74;
-}
-</style>{{Expression}}"""
+// Anki fields contain HTML. Escape text nodes without turning apostrophes into
+// entities in AnkiDroid's plain editor. Only the answer template adds styling.
+private fun String.asFieldText(): String =
+    replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
-internal fun CardDraft.englishField(encode: (String) -> String): String =
-    englishTerms().joinToString("""<span class="ak-sep">, </span>""") { term ->
-        val ipa = pronunciations.getValue(term)
-        """<span class="ak-term" data-ipa="${encode(ipa)}">${encode(term)}</span>"""
+internal fun CardDraft.englishField(): String =
+    englishTerms().joinToString(", ") { it.asFieldText() }
+
+internal fun CardDraft.pronunciationField(): String =
+    englishTerms().joinToString("<br>") { term ->
+        "$term [${pronunciations.getValue(term)}]".asFieldText()
     }
+
+// The linked legacy note with a separate Synonyms field also has six fields.
+// Use names from the provider so that a stale IPA entry never counts as a word.
+internal enum class VocabularyLayout(val fields: List<String>) {
+    VOCABULARY(listOf("Expression", "Synonyms", "Translation")),
+    LINKED(VOCABULARY.fields + listOf("UsageSituation", "UsagePrompt", "UsageAnswer")),
+    COMBINED(listOf("Expression", "Translation", "UsageSituation", "UsagePrompt", "UsageAnswer")),
+    WITH_IPA(COMBINED.fields + "Pronunciations"),
+    ;
+
+    val translationIndex = fields.indexOf("Translation")
+    val promptIndex = fields.indexOf("UsagePrompt")
+    val combinedEnglish = "Synonyms" !in fields
+
+    fun matchesExpression(stored: String, expected: String): Boolean {
+        if (stored == expected) return true
+        if (!combinedEnglish) return false
+        // A user can move the original expression anywhere in the plain list.
+        return Regex("""(?:^|[,;])\s*${Regex.escape(expected)}\s*(?:[,;]|$)""").containsMatchIn(stored)
+    }
+}

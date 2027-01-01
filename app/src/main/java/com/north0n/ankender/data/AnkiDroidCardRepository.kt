@@ -90,7 +90,7 @@ class AnkiDroidCardRepository(
         val existingNote = findNoteByTag(tag, deckId)
         if (existingNote != null) {
             verifyStoredIdentity(existingNote, card)
-            verifyCards(existingNote.id, deckId, existingNote.fields)
+            verifyCards(existingNote, deckId)
             return SaveResult.AlreadySaved
         }
 
@@ -113,7 +113,7 @@ class AnkiDroidCardRepository(
         // tag makes a partially completed IPC call safe to retry without creating another note.
         val addedNote = findNoteByTag(tag, deckId) ?: fail("Added AnkiDroid note could not be found")
         verifyStoredIdentity(addedNote, card)
-        verifyCards(addedNote.id, deckId, addedNote.fields)
+        verifyCards(addedNote, deckId)
         return SaveResult.Added
     }
 
@@ -229,7 +229,7 @@ class AnkiDroidCardRepository(
     }
 
     private fun findOrCreateModel(): Long {
-        val spec = ANKENDER_MODEL
+        val spec = ankenderModel
         val models = api.modelList ?: providerFailure("AnkiDroid model query returned no result")
         val candidates = models.entries.filter { isOwnedModelName(it.value, spec.modelName) }
         val validIds =
@@ -268,7 +268,7 @@ class AnkiDroidCardRepository(
         return modelId
     }
 
-    private fun validateModel(modelId: Long, spec: NoteTypeSpec): ModelValidation {
+    private fun readModelShape(modelId: Long): ModelShape {
         val modelUri = Uri.withAppendedPath(Model.CONTENT_URI, modelId.toString())
         val modelCursor =
             resolver.query(
@@ -279,7 +279,7 @@ class AnkiDroidCardRepository(
                 null,
             ) ?: providerFailure("AnkiDroid note type query returned no cursor")
 
-        val modelShape = modelCursor.use {
+        return modelCursor.use {
             val idColumn = it.getColumnIndexOrThrow(Model._ID)
             val fieldsColumn = it.getColumnIndexOrThrow(Model.FIELD_NAMES)
             val cardsColumn = it.getColumnIndexOrThrow(Model.NUM_CARDS)
@@ -292,16 +292,22 @@ class AnkiDroidCardRepository(
             if (it.moveToNext() || returnedId != modelId) {
                 providerFailure("Ankender note type $modelId lookup was ambiguous")
             }
-            if (fields == null || fields.split(FIELD_SEPARATOR) != spec.fields ||
-                cardCount != spec.templates.size
-            ) {
-                ModelValidation.MALFORMED
-            } else {
-                ModelValidation.VALID
-            }
+            ModelShape(fields?.split(FIELD_SEPARATOR).orEmpty(), cardCount)
         }
-        if (modelShape == ModelValidation.MALFORMED) return modelShape
+    }
 
+    private fun layoutFor(modelId: Long): VocabularyLayout? {
+        val fields = readModelShape(modelId).fields
+        return VocabularyLayout.entries.find { it.fields == fields }
+    }
+
+    private fun validateModel(modelId: Long, spec: NoteTypeSpec): ModelValidation {
+        val shape = readModelShape(modelId)
+        if (shape.fields != spec.fields || shape.cardCount != spec.templates.size) {
+            return ModelValidation.MALFORMED
+        }
+
+        val modelUri = Uri.withAppendedPath(Model.CONTENT_URI, modelId.toString())
         val templatesUri = Uri.withAppendedPath(modelUri, "templates")
         val templatesCursor =
             resolver.query(
@@ -384,10 +390,12 @@ class AnkiDroidCardRepository(
                 }
                 val fields = it.getString(fieldsColumn) ?: fail("Tagged AnkiDroid note has no fields")
                 val splitFields = fields.split(FIELD_SEPARATOR)
-                if (splitFields.size < 2) {
-                    fail("Tagged AnkiDroid note has too few fields")
+                val layout = layoutFor(it.getLong(modelColumn))
+                    ?: fail("Tagged AnkiDroid note has an unsupported field layout")
+                if (splitFields.size != layout.fields.size) {
+                    fail("Tagged AnkiDroid note has an inconsistent field count")
                 }
-                foundNote = TaggedNote(it.getLong(idColumn), it.getLong(modelColumn), splitFields)
+                foundNote = TaggedNote(it.getLong(idColumn), layout, splitFields)
             }
             // An empty, non-null cursor is authoritative: the note is absent.
             return foundNote
@@ -395,22 +403,17 @@ class AnkiDroidCardRepository(
     }
 
     private fun verifyStoredIdentity(note: TaggedNote, card: CardDraft) {
-        val translationIndex = when (note.fields.size) {
-            CURRENT_FIELD_COUNT -> 1
-            LEGACY_VOCABULARY_FIELD_COUNT, LEGACY_LINKED_FIELD_COUNT -> 2
-            else -> fail("Tagged AnkiDroid note ${note.id} has an unsupported field shape")
-        }
         val storedExpression = normalizeRendered(note.fields[0])
         val expectedExpression = normalizePhrase(card.expression)
-        val expressionMatches = storedExpression == expectedExpression ||
-            (translationIndex == 1 && storedExpression.startsWith("$expectedExpression, "))
-        val storedTranslation = translationKey(decodeHtml(note.fields[translationIndex]))
+        val expressionMatches = note.layout.matchesExpression(storedExpression, expectedExpression)
+        val storedTranslation = translationKey(decodeHtml(note.fields[note.layout.translationIndex]))
         if (!expressionMatches || storedTranslation != translationKey(card.translation)) {
             fail("AnkiDroid note ${note.id} has a conflicting stored identity")
         }
     }
 
-    private fun verifyCards(noteId: Long, deckId: Long, fields: List<String>) {
+    private fun verifyCards(note: TaggedNote, deckId: Long) {
+        val noteId = note.id
         val cardsUri =
             Uri.withAppendedPath(
                 Uri.withAppendedPath(Note.CONTENT_URI, noteId.toString()),
@@ -431,7 +434,8 @@ class AnkiDroidCardRepository(
         cursor.use {
             val ordColumn = it.getColumnIndexOrThrow(FlashCardsContract.Card.CARD_ORD)
             val deckColumn = it.getColumnIndexOrThrow(FlashCardsContract.Card.DECK_ID)
-            val expectedOrdinals = expectedCardOrdinals(fields)
+            val prompt = note.fields.getOrNull(note.layout.promptIndex).orEmpty()
+            val expectedOrdinals = if (normalizeRendered(prompt).isBlank()) setOf(0, 1) else setOf(0, 1, 2)
             val decksByOrdinal = HashMap<Int, CardPlacement>()
             while (it.moveToNext()) {
                 val ord = it.getInt(ordColumn)
@@ -457,16 +461,6 @@ class AnkiDroidCardRepository(
                 fail("AnkiDroid note $noteId did not produce the expected cards in deck $deckId")
             }
         }
-    }
-
-    private fun expectedCardOrdinals(fields: List<String>): Set<Int> {
-        val prompt = when (fields.size) {
-            LEGACY_VOCABULARY_FIELD_COUNT -> ""
-            LEGACY_LINKED_FIELD_COUNT -> fields[4]
-            CURRENT_FIELD_COUNT -> fields[3]
-            else -> fail("AnkiDroid note has an unsupported field shape")
-        }
-        return if (normalizeRendered(prompt).isBlank()) setOf(0, 1) else setOf(0, 1, 2)
     }
 
     private fun noteBelongsToDeck(noteId: Long, deckId: Long): Boolean {
@@ -506,7 +500,7 @@ class AnkiDroidCardRepository(
         val cursor =
             resolver.query(
                 Note.CONTENT_URI_V2,
-                arrayOf(Note.FLDS, Note.TAGS),
+                arrayOf(Note.FLDS, Note.MID),
                 DECK_NOTE_SELECTION,
                 arrayOf(deckId.toString(), deckId.toString()),
                 null,
@@ -514,7 +508,8 @@ class AnkiDroidCardRepository(
 
         cursor.use {
             val fieldsColumn = it.getColumnIndexOrThrow(Note.FLDS)
-            val tagsColumn = it.getColumnIndexOrThrow(Note.TAGS)
+            val modelColumn = it.getColumnIndexOrThrow(Note.MID)
+            val combinedModels = mutableMapOf<Long, Boolean>()
             while (it.moveToNext()) {
                 val rawFields = it.getString(fieldsColumn) ?: continue
                 val fields = rawFields.split(FIELD_SEPARATOR)
@@ -522,8 +517,10 @@ class AnkiDroidCardRepository(
 
                 // My Words contains both normal and reversed Basic notes. Check both possible
                 // orientations, but require the complete normalized RU field to match exactly.
-                val combinedEnglish = fields.size == CURRENT_FIELD_COUNT &&
-                    it.getString(tagsColumn).orEmpty().split(' ').any { tag -> tag.startsWith(TAG_PREFIX) }
+                val modelId = it.getLong(modelColumn)
+                val combinedEnglish = combinedModels.getOrPut(modelId) {
+                    layoutFor(modelId)?.combinedEnglish == true
+                }
                 val matches = if (combinedEnglish) {
                     manualOrientationMatches(fields[0], fields[1], expectedEnglish, expectedTranslation)
                 } else {
@@ -596,11 +593,12 @@ class AnkiDroidCardRepository(
     private fun noteFields(card: CardDraft, usage: PreparedUsage?): Array<String> {
         val translation = requireNonBlank(formatVocabularyTranslation(card.translation), "translation")
         return arrayOf(
-            card.englishField { encodeField(it) },
+            requireNonBlank(card.englishField(), "expression"),
             encodeField(translation),
             encodeField(usage?.situation.orEmpty(), allowBlank = true),
             usage?.prompt.orEmpty(),
             usage?.answer.orEmpty(),
+            requireNonBlank(card.pronunciationField(), "pronunciations"),
         )
     }
 
@@ -727,7 +725,9 @@ class AnkiDroidCardRepository(
 
     private data class DeckRow(val id: Long, val title: String, val isDynamic: Boolean)
 
-    private data class TaggedNote(val id: Long, val modelId: Long, val fields: List<String>)
+    private data class ModelShape(val fields: List<String>, val cardCount: Int)
+
+    private data class TaggedNote(val id: Long, val layout: VocabularyLayout, val fields: List<String>)
 
     private data class CardPlacement(val deckId: Long)
 
@@ -757,43 +757,36 @@ class AnkiDroidCardRepository(
         private const val VOCABULARY_TAG_KIND = "Vocabulary"
         private const val ANSWER_BLANK = "_____"
         private const val MY_WORDS_DECK_NAME = "My Words"
-        private const val LEGACY_VOCABULARY_FIELD_COUNT = 3
-        private const val LEGACY_LINKED_FIELD_COUNT = 6
-        private const val CURRENT_FIELD_COUNT = 5
         private const val DECK_NOTE_SELECTION = "id IN (SELECT nid FROM cards WHERE did = ? OR odid = ?)"
         private const val TAG_SELECTION = "instr(' ' || trim(tags) || ' ', ?) > 0"
         private const val ENGLISH_SIDE = "{{Expression}}"
         private const val SHOW_QUESTION = "{{FrontSide}}<hr>"
         private val ENGLISH_LIST_SEPARATOR = Regex("[,;]")
         private val WHITESPACE_REGEX = Regex("\\s+")
+    }
 
-        private val ANKENDER_MODEL =
-            NoteTypeSpec(
-                modelName = "Ankender",
-                fields = listOf(
-                    "Expression",
-                    "Translation",
-                    "UsageSituation",
-                    "UsagePrompt",
-                    "UsageAnswer",
+    private val ankenderModel by lazy {
+        val reverseAnswer = appContext.assets.open("reverse_answer.html").bufferedReader().use { it.readText().trim() }
+        NoteTypeSpec(
+            modelName = "Ankender",
+            fields = VocabularyLayout.WITH_IPA.fields,
+            templates = listOf(
+                TemplateSpec(
+                    "Reverse",
+                    "{{Translation}}",
+                    reverseAnswer,
                 ),
-                templates = listOf(
-                    TemplateSpec(
-                        "Reverse",
-                        "{{Translation}}",
-                        REVERSE_ANSWER,
-                    ),
-                    TemplateSpec(
-                        "Forward",
-                        ENGLISH_SIDE,
-                        SHOW_QUESTION + "{{Translation}}",
-                    ),
-                    TemplateSpec(
-                        "Usage",
-                        "{{#UsagePrompt}}{{UsageSituation}}<br>{{UsagePrompt}}{{/UsagePrompt}}",
-                        SHOW_QUESTION + "{{UsageAnswer}}",
-                    ),
+                TemplateSpec(
+                    "Forward",
+                    ENGLISH_SIDE,
+                    SHOW_QUESTION + "{{Translation}}",
                 ),
-            )
+                TemplateSpec(
+                    "Usage",
+                    "{{#UsagePrompt}}{{UsageSituation}}<br>{{UsagePrompt}}{{/UsagePrompt}}",
+                    SHOW_QUESTION + "{{UsageAnswer}}",
+                ),
+            ),
+        )
     }
 }

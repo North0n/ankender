@@ -1,0 +1,63 @@
+{{FrontSide}}<hr>
+<style>
+#ak-words > div { margin: .55em 0; }
+#ak-words span {
+  display: inline-block;
+  max-width: 100%;
+  margin-left: .45em;
+  overflow-wrap: anywhere;
+  font-size: .92em;
+  opacity: .74;
+}
+</style>
+<div id="ak-words">{{Expression}}</div>
+<div id="ak-readings" hidden>{{Pronunciations}}</div>
+<script>
+(function () {
+  // Keep the original list readable if the client doesn't run card scripts.
+  const words = document.getElementById("ak-words");
+  const readings = document.getElementById("ak-readings");
+  function lines(element) {
+    const copy = element.cloneNode(true);
+    copy.querySelectorAll("br, div, p").forEach(node => node.before("\n"));
+    return copy.textContent.split(/\r?\n/);
+  }
+  function clean(text) {
+    return text.trim().replace(/\s+/g, " ").normalize("NFC");
+  }
+  const ipa = new Map();
+  for (const row of lines(readings)) {
+    const pair = clean(row).match(/^(.+) \[([^\[\]]+)\]$/);
+    if (pair) ipa.set(pair[1].toLowerCase(), pair[2]);
+  }
+  const answer = document.createDocumentFragment();
+  for (const line of lines(words)) {
+    // Match whole expressions first, including phrases with internal commas.
+    let rest = clean(line);
+    while (rest) {
+      const lower = rest.toLowerCase();
+      let term = "";
+      for (const key of ipa.keys()) {
+        if (key.length > term.length && lower.startsWith(key) &&
+            /^\s*([,;]|$)/.test(rest.slice(key.length))) {
+          term = rest.slice(0, key.length);
+        }
+      }
+      if (!term) term = rest.split(/[,;]/, 1)[0].trim();
+      rest = rest.slice(term.length).replace(/^\s*[,;]\s*/, "");
+      if (!term) continue;
+      const row = document.createElement("div");
+      row.textContent = term;
+      const sound = ipa.get(term.toLowerCase());
+      if (sound) {
+        const span = document.createElement("span");
+        span.textContent = "[" + sound + "]";
+        row.appendChild(span);
+      }
+      answer.appendChild(row);
+    }
+  }
+  words.textContent = "";
+  words.appendChild(answer);
+})();
+</script>

@@ -17,12 +17,40 @@ class VocabularyAnswerTest {
     fun matchesThePreviewAndPreservesEnglishForTheForwardCardAndDuplicateChecks() {
         val card = us.forSave(original)
         assertEquals(listOf("hjuːdʒ", "ɪˈnɔːrməs", "dʒaɪˈɡæntɪk"), card.pronunciations.values.toList())
-        val field = card.englishField { it }
-        assertEquals("huge, enormous, gigantic", field.replace(Regex("<[^>]+>"), ""))
-        assertEquals(3, Regex("data-ipa=").findAll(field).count())
-        assertTrue(REVERSE_ANSWER.startsWith("{{FrontSide}}<hr>"))
-        assertTrue(REVERSE_ANSWER.contains("""content: "[" attr(data-ipa) "]""""))
-        assertTrue(REVERSE_ANSWER.endsWith("{{Expression}}"))
+        assertEquals("huge, enormous, gigantic", card.englishField())
+        assertEquals(
+            "huge [hjuːdʒ]<br>enormous [ɪˈnɔːrməs]<br>gigantic [dʒaɪˈɡæntɪk]",
+            card.pronunciationField(),
+        )
+        val answer = File("src/main/assets/reverse_answer.html").readText()
+        assertTrue(answer.startsWith("{{FrontSide}}<hr>"))
+        assertTrue(answer.contains("{{Expression}}"))
+        assertTrue(answer.contains("{{Pronunciations}}"))
+    }
+
+    @Test
+    fun distinguishesBothSixFieldLayoutsFromTheNames() {
+        val legacy = VocabularyLayout.LINKED
+        val current = VocabularyLayout.WITH_IPA
+        assertEquals(legacy.fields.size, current.fields.size)
+        assertEquals(2, legacy.translationIndex)
+        assertEquals(4, legacy.promptIndex)
+        assertFalse(legacy.combinedEnglish)
+        assertEquals(1, current.translationIndex)
+        assertEquals(3, current.promptIndex)
+        assertTrue(current.combinedEnglish)
+        assertEquals(VocabularyLayout.COMBINED.fields + "Pronunciations", current.fields)
+        assertEquals(-1, VocabularyLayout.VOCABULARY.promptIndex)
+    }
+
+    @Test
+    fun recognizesAnExpressionAfterMovingItInTheEnglishList() {
+        val layout = VocabularyLayout.WITH_IPA
+        assertTrue(layout.matchesExpression("gigantic, huge, enormous", "huge"))
+        assertTrue(layout.matchesExpression("delay;put off", "put off"))
+        assertTrue(layout.matchesExpression("thanks, yes, please!", "yes, please!"))
+        assertFalse(layout.matchesExpression("huge deal, gigantic", "huge"))
+        assertFalse(VocabularyLayout.LINKED.matchesExpression("delay, put off", "put off"))
     }
 
     @Test
@@ -34,7 +62,8 @@ class VocabularyAnswerTest {
         val saved = us.forSave(card)
         assertEquals(listOf("put off", "delay", "postpone"), saved.englishTerms())
         assertEquals(listOf("pʊt ˈɔːf", "dɪˈleɪ", "poʊstˈpoʊn"), saved.pronunciations.values.toList())
-        assertFalse(saved.englishField { it }.contains("defer"))
+        assertEquals("put off, delay, postpone", saved.englishField())
+        assertFalse(saved.pronunciationField().contains("defer"))
         assertEquals("pʊt ɔːf", us.forSave(card.copy(pronunciations = emptyMap())).pronunciations["put off"])
     }
 
@@ -78,11 +107,11 @@ class VocabularyAnswerTest {
     }
 
     @Test
-    fun encodesFieldTextAndAttributesIndividually() {
-        val term = "A & B"
+    fun escapesOnlyTextAndKeepsApostrophesEditable() {
+        val term = "don't <A & B>"
         val draft = CardDraft(term, "пример", emptyList(), pronunciations = mapOf(term to "eɪ ən biː"))
-        val html = draft.englishField { it.replace("&", "&amp;") }
-        assertEquals("""<span class="ak-term" data-ipa="eɪ ən biː">A &amp; B</span>""", html)
+        assertEquals("don't &lt;A &amp; B&gt;", draft.englishField())
+        assertEquals("don't &lt;A &amp; B&gt; [eɪ ən biː]", draft.pronunciationField())
     }
 
     private companion object {
