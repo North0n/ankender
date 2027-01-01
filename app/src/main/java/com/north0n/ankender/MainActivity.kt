@@ -7,6 +7,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,9 +17,12 @@ import com.ichi2.anki.api.AddContentApi
 import com.north0n.ankender.editor.CardEditorScreen
 import com.north0n.ankender.editor.CardEditorViewModel
 import com.north0n.ankender.ui.AnkenderTheme
+import com.north0n.ankender.update.UpdateDialog
+import com.north0n.ankender.update.UpdateViewModel
 
 class MainActivity : ComponentActivity() {
     private lateinit var editor: CardEditorViewModel
+    private val updates by viewModels<UpdateViewModel>()
 
     private val requestAnkiPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -51,8 +55,14 @@ class MainActivity : ComponentActivity() {
                         requestAnkiPermission.launch(AddContentApi.READ_WRITE_PERMISSION)
                     },
                 )
+                if (!editor.uiState.busy) UpdateDialog(updates)
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        updates.checkOnLaunch()
     }
 
     private fun updateSystemBars(darkTheme: Boolean) {

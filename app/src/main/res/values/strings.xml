@@ -1,5 +1,12 @@
 <resources>
     <string name="app_name">Ankender</string>
+    <string name="update_title">Доступно обновление</string>
+    <string name="update_versions">Сейчас установлена версия %1$s. Обновить Ankender до %2$s?</string>
+    <string name="update_permission">Чтобы продолжить, разреши Ankender устанавливать приложения и вернись сюда.</string>
+    <string name="update_later">Позже</string>
+    <string name="update_download">Скачиваем обновление…</string>
+    <string name="update_failed">Не удалось скачать, проверить или открыть обновление. Попробуй ещё раз.</string>
+    <string name="update_retry">Повторить</string>
     <string name="dark_theme">Тёмная тема</string>
     <string name="book_text_label">Текст для перевода</string>
     <string name="clear_book_text">Очистить текст</string>
